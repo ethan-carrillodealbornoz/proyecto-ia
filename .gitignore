@@ -1,0 +1,23 @@
+# Repositorio de documentación — .gitignore
+
+# Archivos del sistema operativo
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Herramientas y editores
+.obsidian/
+.vscode/
+
+# Logs y temporales
+*.log
+*.tmp
+~$*
+
+# Imágenes de trabajo sueltas (capturas temporales en la raíz)
+/screenshot*.png
+/screenshot*.jpg
+/screenshot*.jpeg
+/tmp*.png
+/tmp*.jpg
