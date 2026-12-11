@@ -14,16 +14,16 @@
 
 ## Gestión de VRAM y RAM
 
-- El orquestador (MoE ~20 GB en Q4_K_M) no cabe completo en 16 GB de VRAM: se usa **offload parcial de expertos a RAM** (`-ngl 99` delega capas, pero los pesos MoE grandes pueden spills a RAM del host).
-- Con ambos modelos cargados (35B + 8B) y contexto 32768/16384, el consumo de VRAM+RAM puede provocar `ErrorOutOfDeviceMemory` o swapping.
+- El orquestador (MoE 35B, GGUF UD-IQ4_XS) no cabe completo en 16 GB de VRAM: en `src/jarvis_pro/config.py` se usa **offload parcial** (`-ngl 32` en vez de `-ngl 99`).
+- Con ambos modelos cargados (35B + 8B) y contexto 32768/8192, el consumo de VRAM+RAM puede provocar `ErrorOutOfDeviceMemory` o swapping.
 
-### Ajustes recomendados para 16 GB
+### Ajustes aplicados para 16 GB (en `src/jarvis_pro/config.py`)
 
-1. Bajar contexto del orquestador a `-c 16384` y del subagente a `-c 8192` en `<RUTA_IA>\jarvis_launcher.py`.
-2. Alternativa: bajar `-ngl` del 35B de 99 a 35.
+1. Orquestador: `-ngl 32` y `-c 32768`; subagente: `-ngl 99` y `-c 8192`.
+2. Si persisten problemas: bajar antes el contexto del orquestador a `-c 16384` (o reducir más `-ngl`).
 3. Verificar que desaparecen los `ErrorOutOfDeviceMemory` al encadenar subagentes.
 
 ## Observaciones
 
-- El launcher espera a que ambos puertos respondan (`for _ in range(90)`) antes de habilitar la UI; si la VRAM no alcanza, el arranque puede tardar o fallar.
+- Jarvis Pro espera a que ambos puertos respondan (`STARTUP_TIMEOUT = 90` s en `src/jarvis_pro/config.py`) antes de habilitar la UI; si la VRAM no alcanza, el arranque puede tardar o fallar.
 - [PENDIENTE: confirmar consumo real de VRAM/RAM por modelo con datos del usuario]

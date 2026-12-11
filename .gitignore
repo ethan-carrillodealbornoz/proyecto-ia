@@ -1,23 +1,18 @@
-# Repositorio de documentación — .gitignore
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+build_v2/
+dist_v2/
+.venv/
+venv/
 
-# Archivos del sistema operativo
-Thumbs.db
-Desktop.ini
-$RECYCLE.BIN/
-.DS_Store
-
-# Herramientas y editores
-.obsidian/
+# IDE
+.idea/
 .vscode/
 
-# Logs y temporales
+# Logs y artefactos locales
 *.log
-*.tmp
-~$*
-
-# Imágenes de trabajo sueltas (capturas temporales en la raíz)
-/screenshot*.png
-/screenshot*.jpg
-/screenshot*.jpeg
-/tmp*.png
-/tmp*.jpg
+*.spec.bak

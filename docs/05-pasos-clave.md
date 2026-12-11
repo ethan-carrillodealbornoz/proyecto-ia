@@ -20,6 +20,8 @@
 
 ## Fase 4 — Launcher Jarvis
 
+> **Actualización (v2, 2026-12-11):** el launcher actual es **Jarvis Pro**, con el código fuente en `src/jarvis_pro/` (dentro de este repositorio) y compilación mediante `.\build_exe.ps1` (PyInstaller `--onefile` → `dist_v2\JarvisPro_v2.exe`). Los pasos históricos de esta sección corresponden al launcher antiguo `jarvis_launcher.py` (movido a `D:\Repositorios\proyecto-ia_backup_legacy`).
+
 10. Escribir `<RUTA_IA>\jarvis_launcher.py` (GUI tkinter que arranca/para los servidores y abre OpenCode).
 11. Compilar con PyInstaller:
 
