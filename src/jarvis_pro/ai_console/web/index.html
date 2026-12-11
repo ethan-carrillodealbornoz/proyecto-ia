@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' __OPENCODE_BASE__ https://api.open-meteo.com">
+  <!-- URL base del servidor OpenCode: la sustituye console_window.py al
+       preparar la copia temporal de web/ (placeholder __OPENCODE_BASE__). -->
+  <meta name="opencode-base" content="__OPENCODE_BASE__">
+  <title>J.A.R.V.I.S — Consola IA</title>
+  <link rel="stylesheet" href="css/theme.css">
+</head>
+<body>
+
+  <!-- Cabecera de sesión -->
+  <header id="topbar">
+    <div class="session-info">
+      <span id="session-dot" class="dot dot-off"></span>
+      <span id="session-state">DETENIDO</span>
+      <span class="sep">·</span>
+      <span id="session-pid">PID —</span>
+      <span class="sep">·</span>
+      <span id="session-uptime">00:00:00</span>
+    </div>
+    <div class="session-actions">
+      <button id="btn-new-session" class="hud-btn" type="button"
+              title="Crea una sesión nueva de OpenCode y limpia el chat">NUEVA SESIÓN</button>
+    </div>
+  </header>
+
+  <!-- Zona principal: rail izquierdo + chat + panel lateral -->
+  <main id="layout">
+
+    <!-- Rail izquierdo: núcleo HUD, estado, actividad y acciones -->
+    <aside id="left-rail">
+      <!-- Barra de arrastre para redimensionar el rail (lógica JS en fase posterior) -->
+      <div id="rail-resize" role="separator" aria-orientation="vertical"
+           title="Arrastra para redimensionar"></div>
+
+      <!-- Núcleo HUD: anillos concéntricos (SVG puro). El JS solo cambia clases:
+           .is-idle / .is-thinking / .is-stopped -->
+      <div id="rail-core" class="is-idle" aria-hidden="true">
+        <svg viewBox="0 0 64 64" focusable="false">
+          <circle class="core-ring core-ring-outer" cx="32" cy="32" r="29"></circle>
+          <circle class="core-ring core-ring-mid"   cx="32" cy="32" r="21"></circle>
+          <circle class="core-ring core-ring-inner" cx="32" cy="32" r="13"></circle>
+          <circle class="core-nucleus" cx="32" cy="32" r="5"></circle>
+        </svg>
+      </div>
+
+      <!-- Estado compacto de conexión/sesión (el JS lo actualiza) -->
+      <div id="rail-state">Conectando…</div>
+
+      <!-- Lista de actividad del rail; el JS crea <button class="rail-item">
+           con .rail-item-spinner y .rail-item-label -->
+      <div id="rail-activity" aria-live="polite"></div>
+
+      <!-- Acciones estáticas del rail -->
+      <div id="rail-actions">
+        <button id="rail-clean" class="ghost-btn" type="button"
+                title="Limpia la vista del chat (misma función que /clean)">/clean</button>
+        <button id="rail-stop" class="hud-btn hud-btn-danger" type="button"
+                title="Detiene la respuesta en curso (misma función que DETENER)">DETENER</button>
+        <select id="session-list" title="Sesiones de OpenCode"
+                aria-label="Seleccionar sesión"></select>
+      </div>
+    </aside>
+
+    <section id="chat-wrap">
+      <!-- Disco Cortana central (SVG puro). Visible desde el inicio, atenuado.
+           El JS solo cambia clases: .is-idle / .is-thinking / .is-responding / .is-stopped -->
+      <div id="cortana-disc" class="is-idle" aria-hidden="true">
+        <svg class="disc-svg" viewBox="0 0 120 120" focusable="false">
+          <circle class="disc-wave disc-wave-1" cx="60" cy="60" r="52"></circle>
+          <circle class="disc-wave disc-wave-2" cx="60" cy="60" r="52"></circle>
+          <circle class="disc-ring disc-ring-outer" cx="60" cy="60" r="54"></circle>
+          <circle class="disc-ring disc-ring-mid"   cx="60" cy="60" r="42"></circle>
+          <circle class="disc-ring disc-ring-inner" cx="60" cy="60" r="30"></circle>
+          <circle class="disc-core" cx="60" cy="60" r="13"></circle>
+        </svg>
+      </div>
+
+      <!-- Historial de burbujas (usuario / asistente / sistema / error) -->
+      <div id="chat-log" aria-live="polite"></div>
+
+      <!-- Compositor del mensaje -->
+      <form id="composer" autocomplete="off">
+        <textarea id="chat-input" rows="2"
+                  placeholder="Mensaje para OpenCode… (Enter para enviar · Shift+Enter salto de línea)"></textarea>
+        <div class="composer-actions">
+          <button id="btn-clean" class="ghost-btn" type="button"
+                  title="Borra solo el historial visible del chat. La conversación de OpenCode se conserva en la sesión.">/clean</button>
+          <button id="btn-abort" class="hud-btn hud-btn-danger" type="button"
+                  title="Detiene la respuesta en curso de OpenCode">DETENER</button>
+          <button id="btn-send" class="hud-btn" type="submit">ENVIAR ▸</button>
+        </div>
+      </form>
+    </section>
+
+    <aside id="side-panel">
+      <!-- Anillo Cortana + contexto -->
+      <div id="context-panel" class="panel">
+        <h2 class="panel-title">CONTEXTO</h2>
+        <div class="ring-wrap">
+          <canvas id="context-ring" width="180" height="180"></canvas>
+          <div class="ring-center">
+            <span id="context-pct">0%</span>
+            <span class="ring-sub">USADO</span>
+          </div>
+        </div>
+        <div id="context-tokens">0 / 32768 tokens</div>
+        <div class="bar-track"><div id="context-fill" class="bar-fill"></div></div>
+        <div id="context-note">Sin datos todavía</div>
+      </div>
+
+      <!-- Clima de Madrid (Open-Meteo, sin API key) -->
+      <div id="weather-panel" class="panel">
+        <h2 class="panel-title">CLIMA · MADRID</h2>
+        <div class="weather-row">
+          <span id="weather-icon" class="weather-icon">···</span>
+          <span id="weather-temp" class="weather-temp">--</span>
+        </div>
+        <div id="weather-desc" class="weather-desc">Sin datos</div>
+        <div id="weather-meta" class="weather-meta">viento — · sensación —</div>
+        <div id="weather-note" class="weather-note">actualizando…</div>
+      </div>
+
+      <!-- Log de actividad (colapsable) -->
+      <div id="activity-panel" class="panel">
+        <button id="activity-toggle" class="panel-title panel-toggle" type="button">
+          ACTIVIDAD <span id="activity-caret">▾</span>
+        </button>
+        <ul id="activity-log"></ul>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal de permisos: el JS lo abre añadiendo .is-open (display:flex)
+       y lo cierra quitando la clase. hidden como salvaguarda inicial. -->
+  <div id="perm-modal" hidden>
+    <div id="perm-card" role="dialog" aria-modal="true"
+         aria-labelledby="perm-title" aria-describedby="perm-desc">
+      <h2 id="perm-title" class="panel-title">PERMISO REQUERIDO</h2>
+      <p id="perm-desc"></p>
+      <div class="perm-actions">
+        <button id="perm-once"   class="hud-btn" type="button">PERMITIR UNA VEZ</button>
+        <button id="perm-always" class="hud-btn hud-btn-ok" type="button">PERMITIR SIEMPRE</button>
+        <button id="perm-reject" class="hud-btn hud-btn-err" type="button">RECHAZAR</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/voice_hooks.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

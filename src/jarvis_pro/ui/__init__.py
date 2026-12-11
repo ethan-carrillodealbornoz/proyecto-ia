@@ -1,0 +1,1 @@
+"""Paquete de la interfaz de usuario (tema futurista Jarvis/HUD sobre tkinter)."""

@@ -1,0 +1,717 @@
+/* =====================================================================
+   Jarvis Pro — Consola IA · tema HUD futurista azul/negro/cian
+   Paleta exclusiva: prohibido morado/violeta. Tipografía monoespaciada.
+   ===================================================================== */
+
+:root {
+  --bg:         #050a14;   /* fondo general                      */
+  --panel:      #0a1220;   /* paneles y cabecera                 */
+  --panel-2:    #0d1828;   /* paneles internos / hover           */
+  --border:     #123055;   /* bordes sutiles                     */
+  --accent:     #00b3ff;   /* cian principal                     */
+  --accent-soft:#0066ff;   /* azul de acento                     */
+  --glow:       #00e5ff;   /* resplandor de foco                 */
+  --text:       #cfefff;   /* texto principal                    */
+  --text-dim:   #5d7f99;   /* texto secundario                   */
+  --ok:         #00ffa3;   /* estado ACTIVO                      */
+  --warn:       #ffb300;   /* avisos                             */
+  --err:        #ff5470;   /* burbujas de error                 */
+  --mono: Consolas, "Courier New", monospace;
+  /* Ancho del rail izquierdo; lo ajustará el JS al redimensionar */
+  --rail-w: 220px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------- cabecera */
+
+#topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.session-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+}
+
+#session-state { color: var(--text); font-weight: bold; }
+.sep { color: var(--border); }
+
+.dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot-on {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+  animation: pulse 2s ease-in-out infinite;
+}
+.dot-off { background: var(--text-dim); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+
+.session-actions { display: flex; gap: 8px; }
+
+/* ---------------------------------------------------------- botones */
+
+.hud-btn {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: var(--accent);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: box-shadow .15s, border-color .15s, color .15s;
+}
+.hud-btn:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(0, 179, 255, 0.35);
+  color: var(--glow);
+}
+.hud-btn:active { box-shadow: 0 0 14px rgba(0, 229, 255, 0.5); }
+.hud-btn:disabled { opacity: .4; cursor: default; }
+
+/* "DETENER" sin rojo: borde cyan sobre fondo oscuro */
+.hud-btn-danger { color: var(--glow); border-color: var(--accent-soft); }
+.hud-btn-danger:hover { border-color: var(--glow); }
+
+/* Acción destructiva real (rechazar permiso): rojo de error de la paleta */
+.hud-btn-err { color: var(--err); border-color: rgba(255, 84, 112, 0.4); }
+.hud-btn-err:hover {
+  border-color: var(--err);
+  box-shadow: 0 0 10px rgba(255, 84, 112, 0.35);
+}
+
+/* Acción aprobatoria: verde ok de la paleta */
+.hud-btn-ok { color: var(--ok); border-color: rgba(0, 255, 163, 0.4); }
+.hud-btn-ok:hover {
+  border-color: var(--ok);
+  box-shadow: 0 0 10px rgba(0, 255, 163, 0.35);
+}
+
+/* ---------------------------------------------------------- layout */
+
+#layout {
+  display: grid;
+  /* 3 columnas: rail izquierdo + chat + panel lateral */
+  grid-template-columns: var(--rail-w, 220px) 1fr 320px;
+  gap: 10px;
+  padding: 10px;
+  height: calc(100vh - 44px);
+}
+
+/* ------------------------------------------------------- left rail */
+
+#left-rail {
+  position: relative;   /* ancla de #rail-resize */
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 10px;
+  overflow: hidden;
+}
+
+/* Barra de arrastre para redimensionar (lógica JS en fase posterior) */
+#rail-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  background: transparent;
+  transition: background .15s;
+}
+#rail-resize:hover { background: rgba(0, 229, 255, 0.25); }
+
+/* Núcleo HUD: anillos concéntricos en SVG puro */
+#rail-core {
+  display: flex;
+  justify-content: center;
+  flex: none;
+  color: var(--accent);
+}
+#rail-core svg { width: 64px; height: 64px; }
+
+.core-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: .55;
+  /* Unidades de usuario del viewBox (0 0 64 64): giro centrado sin depender
+     de transform-box */
+  transform-origin: 32px 32px;
+}
+.core-ring-outer { stroke-dasharray: 6 4; }
+.core-ring-mid   { stroke-dasharray: 12 6; }
+.core-ring-inner { stroke-dasharray: 3 3; }
+
+.core-nucleus {
+  fill: currentColor;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+/* Estados del núcleo: el JS solo cambia la clase del contenedor */
+#rail-core.is-idle { color: var(--text-dim); }
+#rail-core.is-idle .core-ring-outer { animation: spin 14s linear infinite; }
+#rail-core.is-idle .core-ring-mid   { animation: spin-rev 22s linear infinite; }
+
+#rail-core.is-thinking { color: var(--accent); }
+#rail-core.is-thinking .core-ring-outer { animation: spin 3s linear infinite; }
+#rail-core.is-thinking .core-ring-mid   { animation: spin-rev 4.5s linear infinite; }
+#rail-core.is-thinking .core-ring-inner { animation: spin 2s linear infinite; }
+#rail-core.is-thinking .core-nucleus    { animation: pulse-soft 1s ease-in-out infinite; }
+
+#rail-core.is-stopped { color: var(--err); }
+#rail-core.is-stopped .core-ring,
+#rail-core.is-stopped .core-nucleus { animation: none; }
+
+/* Estado compacto de conexión/sesión */
+#rail-state {
+  flex: none;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lista de actividad; el JS crea <button class="rail-item"> */
+#rail-activity {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rail-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 8px;
+  cursor: default;
+  text-align: left;
+}
+.rail-item:hover { border-color: var(--accent); color: var(--text); }
+
+.rail-item-spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.rail-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Acciones estáticas del rail */
+#rail-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#rail-actions .ghost-btn,
+#rail-actions .hud-btn {
+  width: 100%;
+  padding: 6px 8px;
+  letter-spacing: 1px;
+}
+
+#session-list {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 6px;
+  outline: none;
+  cursor: pointer;
+}
+#session-list:focus { border-color: var(--accent); }
+#session-list option { background: var(--panel); color: var(--text); }
+
+#chat-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 10px;
+}
+
+#chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+/* --------------------------------------------------- disco Cortana */
+
+/* Visible desde el inicio pero atenuado; el JS solo cambia la clase:
+   .is-idle / .is-thinking / .is-responding / .is-stopped */
+#cortana-disc {
+  flex: none;
+  height: clamp(120px, 18vh, 160px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: .35;
+  transition: opacity .3s;
+}
+
+.disc-svg {
+  height: 100%;
+  width: auto;
+  color: var(--accent);
+}
+
+.disc-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: .55;
+  /* Unidades de usuario del viewBox (0 0 120 120): giro centrado */
+  transform-origin: 60px 60px;
+}
+.disc-ring-outer { stroke-dasharray: 10 6; }
+.disc-ring-mid   { stroke-dasharray: 18 8; opacity: .4; }
+.disc-ring-inner { stroke-dasharray: 4 4; opacity: .7; }
+
+.disc-core {
+  fill: currentColor;
+  opacity: .9;
+  filter: drop-shadow(0 0 6px currentColor);
+  transform-origin: 60px 60px;
+}
+
+/* Ondas expansivas: solo visibles en estado .is-responding */
+.disc-wave {
+  fill: none;
+  stroke: var(--glow);
+  stroke-width: 1;
+  opacity: 0;
+  transform-origin: 60px 60px;
+}
+
+/* Estado inicial / inactivo: giros lentos, atenuado */
+#cortana-disc.is-idle { color: var(--text-dim); }
+#cortana-disc.is-idle .disc-ring-outer { animation: spin 24s linear infinite; }
+#cortana-disc.is-idle .disc-ring-mid   { animation: spin-rev 36s linear infinite; }
+
+/* Pensando: giros más rápidos y núcleo palpitante */
+#cortana-disc.is-thinking { opacity: .8; color: var(--accent); }
+#cortana-disc.is-thinking .disc-ring-outer { animation: spin 6s linear infinite; }
+#cortana-disc.is-thinking .disc-ring-mid   { animation: spin-rev 9s linear infinite; }
+#cortana-disc.is-thinking .disc-ring-inner { animation: spin 4s linear infinite; }
+#cortana-disc.is-thinking .disc-core       { animation: pulse-soft 1.2s ease-in-out infinite; }
+
+/* Respondiendo: brillo completo, respiración del núcleo y ondas */
+#cortana-disc.is-responding { opacity: 1; color: var(--glow); }
+#cortana-disc.is-responding .disc-ring    { animation: spin 8s linear infinite; }
+#cortana-disc.is-responding .disc-core    { animation: disc-breathe 1.6s ease-in-out infinite; }
+#cortana-disc.is-responding .disc-wave-1  { animation: disc-wave 2.4s ease-out infinite; }
+#cortana-disc.is-responding .disc-wave-2  { animation: disc-wave 2.4s ease-out 1.2s infinite; }
+
+/* Detenido: rojo de error, sin movimiento */
+#cortana-disc.is-stopped { opacity: .5; color: var(--err); }
+#cortana-disc.is-stopped .disc-ring,
+#cortana-disc.is-stopped .disc-core,
+#cortana-disc.is-stopped .disc-wave { animation: none; }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes spin-rev {
+  to { transform: rotate(-360deg); }
+}
+@keyframes pulse-soft {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .4; }
+}
+@keyframes disc-breathe {
+  0%, 100% { opacity: .55; }
+  50%      { opacity: 1; }
+}
+@keyframes disc-wave {
+  0%   { transform: scale(.55); opacity: .8; }
+  100% { transform: scale(1.05); opacity: 0; }
+}
+
+/* --------------------------------------------- responsive < 900px */
+
+/* Rail estrecho (~52px) sin lógica JS: se ocultan estado y actividad;
+   el panel lateral pasa debajo ocupando todas las columnas */
+@media (max-width: 900px) {
+  #layout {
+    grid-template-columns: 52px 1fr;
+    grid-template-rows: 1fr auto;
+  }
+  #left-rail { padding: 6px; gap: 6px; }
+  #rail-resize,
+  #rail-state,
+  #rail-activity { display: none; }
+  #rail-core svg { width: 36px; height: 36px; }
+  #rail-actions .ghost-btn,
+  #rail-actions .hud-btn,
+  #session-list {
+    font-size: 9px;
+    letter-spacing: 0;
+    padding: 4px 2px;
+  }
+  #side-panel {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+}
+
+/* --------------------------------------------------------- burbujas */
+
+.bubble {
+  max-width: 75%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  line-height: 1.5;
+}
+
+/* El texto llega por textContent: conserva saltos (Shift+Enter) y corta largo */
+.bubble-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Usuario: a la derecha, acento azul eléctrico */
+.bubble-user {
+  align-self: flex-end;
+  border-color: var(--accent-soft);
+  background: rgba(0, 102, 255, 0.12);
+  box-shadow: 0 0 8px rgba(0, 102, 255, 0.18);
+}
+
+/* Asistente: a la izquierda, fondo sutil */
+.bubble-assistant {
+  align-self: flex-start;
+  background: var(--panel);
+}
+
+/* Sistema y error: centradas y discretas */
+.bubble-system,
+.bubble-error {
+  align-self: center;
+  max-width: 85%;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: transparent;
+  border-style: dashed;
+}
+.bubble-error {
+  color: var(--err);
+  border-color: var(--err);
+}
+
+/* -------------------------------------------------------- compositor */
+
+#composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+#chat-input {
+  flex: 1;
+  min-width: 0;
+  max-height: 160px;   /* auto-grow de app.js fija la altura; aquí el tope */
+  overflow-y: auto;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 8px 10px;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+#chat-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 179, 255, 0.3);
+}
+#chat-input:disabled { opacity: .55; }
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Botón ghost: fondo transparente, borde sutil, hover con acento azul */
+.ghost-btn {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, box-shadow .15s;
+}
+.ghost-btn:hover {
+  color: var(--glow);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(0, 179, 255, 0.35);
+}
+.ghost-btn:disabled { opacity: .4; cursor: default; }
+
+/* ------------------------------------------------------ panel lateral */
+
+#side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 12px;
+}
+
+.panel-title {
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+}
+
+.panel-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  font-family: var(--mono);
+}
+.panel-toggle:hover { color: var(--glow); }
+
+/* Anillo Cortana */
+.ring-wrap {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  margin: 0 auto;
+}
+
+#context-ring { display: block; }
+
+.ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+#context-pct {
+  font-size: 30px;
+  color: var(--glow);
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.6);
+}
+.ring-sub { font-size: 10px; letter-spacing: 3px; color: var(--text-dim); }
+
+#context-tokens {
+  text-align: center;
+  color: var(--text-dim);
+  margin: 8px 0;
+}
+
+.bar-track {
+  height: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent-soft), var(--glow));
+  transition: width .4s ease;
+}
+
+#context-note {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* Panel de clima */
+
+.weather-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.weather-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.weather-temp {
+  font-size: 26px;
+  color: var(--glow);
+  text-shadow: 0 0 12px rgba(0, 229, 255, 0.6);
+}
+
+.weather-desc {
+  margin-top: 8px;
+  color: var(--text);
+}
+
+.weather-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.weather-note {
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* Log de actividad */
+#activity-log {
+  list-style: none;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 11px;
+}
+#activity-log li {
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(18, 48, 85, 0.4);
+  color: var(--text-dim);
+  word-break: break-word;
+}
+#activity-log li .ts { color: var(--accent-soft); margin-right: 6px; }
+
+#activity-panel.collapsed #activity-log { display: none; }
+
+/* ----------------------------------------------------- modal permisos */
+
+/* El JS lo abre con la clase .is-open (y quita el atributo hidden) y lo
+   cierra revirtiéndolo. La regla de autor gana sobre [hidden] del UA. */
+#perm-modal {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 10, 20, 0.8);
+  z-index: 100;
+}
+#perm-modal.is-open { display: flex; }
+
+#perm-card {
+  width: min(480px, calc(100vw - 40px));
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 18px;
+  box-shadow: 0 0 24px rgba(0, 179, 255, 0.25);
+}
+
+#perm-title { margin-bottom: 10px; }
+
+#perm-desc {
+  color: var(--text);
+  line-height: 1.5;
+  margin-bottom: 16px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.perm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Scrollbars finos coherentes con el tema */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--accent-soft); }

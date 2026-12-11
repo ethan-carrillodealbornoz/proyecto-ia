@@ -1,0 +1,8 @@
+# Jarvis Pro no requiere dependencias externas:
+# usa exclusivamente la librería estándar de Python 3.9+ (tkinter incluido).
+#
+# Si tu distribución de Python no trae tkinter (habitual en Linux), instálalo:
+#   - Debian/Ubuntu:  sudo apt install python3-tk
+#   - Fedora:         sudo dnf install python3-tkinter
+#   - Arch:           sudo pacman -S tk
+# En Windows (python.org) tkinter ya viene incluido.
