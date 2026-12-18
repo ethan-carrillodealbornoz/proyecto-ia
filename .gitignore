@@ -15,4 +15,8 @@ venv/
 
 # Logs y artefactos locales
 *.log
+logs/
 *.spec.bak
+
+# Secretos locales (ver .env.example)
+.env

@@ -221,11 +221,14 @@ class LogPanel(tk.Frame):
         super().__init__(master, bg=S.COLORS["log_bg"],
                          highlightbackground=S.COLORS["border"], highlightthickness=1)
         self._fonts = fonts or {}
+        # height pequeño a propósito: el Text por defecto reserva 24 líneas
+        # (~376 px) y desbordaba la ventana principal. Al ir empaquetado con
+        # fill=BOTH + expand=True, el panel crece hasta llenar el espacio real.
         self._text = tk.Text(
             self, bg=S.COLORS["log_bg"], fg=S.COLORS["log_info"],
             insertbackground=S.COLORS["accent"], selectbackground=S.COLORS["accent_dim"],
             font=self._fonts.get("mono"), relief=tk.FLAT, wrap=tk.WORD,
-            state=tk.DISABLED, padx=8, pady=6, spacing1=1,
+            state=tk.DISABLED, padx=8, pady=6, spacing1=1, height=6,
         )
         scrollbar = tk.Scrollbar(
             self, command=self._text.yview, troughcolor=S.COLORS["bg"],

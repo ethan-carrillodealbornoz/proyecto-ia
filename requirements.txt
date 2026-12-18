@@ -1,5 +1,14 @@
-# Jarvis Pro no requiere dependencias externas:
-# usa exclusivamente la librería estándar de Python 3.9+ (tkinter incluido).
+# Jarvis Pro funciona sin dependencias externas (librería estándar de Python
+# 3.9+, tkinter incluido). Las dependencias siguientes son OPCIONALES y solo
+# hacen falta para las capacidades de voz (TTS/STT):
+#
+#   pip install vosk sounddevice          # STT offline (dictado por voz)
+#   # además, descargar un modelo Vosk (p. ej. vosk-model-small-es-0.42):
+#   # https://alphacephei.com/vosk/models → colocarlo en src/jarvis_pro/models/
+#
+#   pip install pyttsx3                  # TTS multiplataforma (probado 2.99 en
+#                                        # Python 3.14/Windows; alternativa sin
+#                                        # instalar: win32com/SAPI5 o PowerShell)
 #
 # Si tu distribución de Python no trae tkinter (habitual en Linux), instálalo:
 #   - Debian/Ubuntu:  sudo apt install python3-tk

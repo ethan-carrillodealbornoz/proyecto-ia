@@ -16,6 +16,10 @@
   --ok:         #00ffa3;   /* estado ACTIVO                      */
   --warn:       #ffb300;   /* avisos                             */
   --err:        #ff5470;   /* burbujas de error                 */
+  /* Violeta reservado a las luces de estado (Fase 3): único uso de esta
+     familia cromática en el tema, exclusivo de #light-delegating. */
+  --violet:     #8b5cf6;   /* violeta de delegación             */
+  --violet-glow:#b392ff;   /* resplandor de delegación          */
   --mono: Consolas, "Courier New", monospace;
   /* Ancho del rail izquierdo; lo ajustará el JS al redimensionar */
   --rail-w: 220px;
@@ -32,10 +36,26 @@ html, body {
   overflow: hidden;
 }
 
+/* Cuadrícula HUD: líneas de 1px en el acento, apenas perceptibles (~4.5%).
+   Gradientes estáticos (sin animación ni repintado costoso); los paneles
+   opacos tapan la cuadrícula, solo asoma en gaps y paddings del layout. */
+body {
+  /* Layout fluido: columna flexible que ocupa el 100% de la ventana.
+     topbar y pestañas conservan su alto; #layout / #services-view se
+     reparten el resto con flex:1, sin calc(100vh - Npx) frágiles. */
+  display: flex;
+  flex-direction: column;
+  background-image:
+    linear-gradient(rgba(0, 179, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 179, 255, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
 /* ---------------------------------------------------------- cabecera */
 
 #topbar {
   display: flex;
+  flex: none;   /* conserva sus 44px en la columna flexible del body */
   align-items: center;
   justify-content: space-between;
   height: 44px;
@@ -50,6 +70,10 @@ html, body {
   gap: 10px;
   letter-spacing: 1px;
   color: var(--text-dim);
+  /* Fluido: encoge (recorta texto) antes que luces y botones al
+     reducir la ventana, evitando desbordamiento horizontal */
+  min-width: 0;
+  overflow: hidden;
 }
 
 #session-state { color: var(--text); font-weight: bold; }
@@ -72,7 +96,7 @@ html, body {
   50%      { opacity: 0.45; }
 }
 
-.session-actions { display: flex; gap: 8px; }
+.session-actions { display: flex; gap: 8px; flex: none; }
 
 /* ---------------------------------------------------------- botones */
 
@@ -118,11 +142,15 @@ html, body {
 
 #layout {
   display: grid;
-  /* 3 columnas: rail izquierdo + chat + panel lateral */
-  grid-template-columns: var(--rail-w, 220px) 1fr 320px;
+  /* 3 columnas: rail izquierdo + chat + panel lateral fluido.
+     El panel lateral mide 320px a 1280px de ventana (25vw) y se acota
+     a 260–340px: el mínimo deja hueco al anillo de 180px del panel. */
+  grid-template-columns: var(--rail-w, 220px) 1fr clamp(260px, 25vw, 340px);
   gap: 10px;
   padding: 10px;
-  height: calc(100vh - 44px);
+  /* Fluido: ocupa el alto restante de la ventana (antes calc(100vh - 76px)) */
+  flex: 1;
+  min-height: 0;
 }
 
 /* ------------------------------------------------------- left rail */
@@ -250,6 +278,47 @@ html, body {
   white-space: nowrap;
 }
 
+/* Jerarquía AGENTES/TAREAS (estilo OpenCode) */
+.rail-section-title {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  padding: 4px 8px 2px;
+  text-transform: uppercase;
+}
+.rail-item-main {
+  cursor: default;
+}
+.rail-item-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--glow);
+  box-shadow: 0 0 6px var(--accent);
+}
+.rail-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-item-text {
+  font-size: 10px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-item-tokens {
+  flex: none;
+  font-size: 10px;
+  color: var(--accent);
+  font-family: var(--mono);
+}
+
 /* Acciones estáticas del rail */
 #rail-actions {
   flex: none;
@@ -306,11 +375,14 @@ html, body {
    .is-idle / .is-thinking / .is-responding / .is-stopped */
 #cortana-disc {
   flex: none;
-  height: clamp(120px, 18vh, 160px);
+  /* Más protagonismo: ~60% del alto de #chat-wrap (contenedor con altura
+     definida por el grid de #layout). clamp fija mínimos/máximos para que
+     el chat conserve espacio utilizable en ventanas pequeñas. */
+  height: clamp(120px, 60%, 380px);
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: .35;
+  opacity: .5;
   transition: opacity .3s;
 }
 
@@ -392,6 +464,50 @@ html, body {
   100% { transform: scale(1.05); opacity: 0; }
 }
 
+/* -------------------------------------------------- adornos HUD (esquinas) */
+
+/* Esquinas técnicas con acento en los paneles principales: refuerzan la
+   jerarquía visual sin llamar la atención (1px, opacidad baja, sin glow).
+   ::before = esquina superior izquierda, ::after = inferior derecha. */
+#topbar,
+#left-rail,
+#chat-wrap,
+.panel {
+  position: relative;   /* ancla de las esquinas (el resto ya lo era) */
+}
+
+#topbar::before,
+#left-rail::before,
+#chat-wrap::before,
+.panel::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+  opacity: .5;
+  pointer-events: none;   /* no interfieren con clics ni con #rail-resize */
+}
+
+#topbar::after,
+#left-rail::after,
+#chat-wrap::after,
+.panel::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 10px;
+  height: 10px;
+  border-bottom: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  opacity: .5;
+  pointer-events: none;
+}
+
 /* --------------------------------------------- responsive < 900px */
 
 /* Rail estrecho (~52px) sin lógica JS: se ocultan estado y actividad;
@@ -402,8 +518,12 @@ html, body {
     grid-template-rows: 1fr auto;
   }
   #left-rail { padding: 6px; gap: 6px; }
+  /* Con el rail de ~52px las esquinas HUD estorban: se desactivan */
+  #left-rail::before,
+  #left-rail::after { display: none; }
   #rail-resize,
   #rail-state,
+  #rail-agents-title,
   #rail-activity { display: none; }
   #rail-core svg { width: 36px; height: 36px; }
   #rail-actions .ghost-btn,
@@ -417,6 +537,9 @@ html, body {
     grid-column: 1 / -1;
     flex-direction: row;
   }
+  /* Con el panel lateral debajo, #chat-wrap queda más bajo: reducimos el
+     disco para que el chat conserve espacio utilizable. */
+  #cortana-disc { height: clamp(100px, 45%, 260px); }
 }
 
 /* --------------------------------------------------------- burbujas */
@@ -450,6 +573,18 @@ html, body {
   background: var(--panel);
 }
 
+/* Hora (HH:MM) bajo el texto de cada mensaje de usuario/asistente.
+   Discreta: mono pequeño, --text-dim, alineada a la derecha. */
+.bubble-time {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-dim);
+  text-align: right;
+}
+
 /* Sistema y error: centradas y discretas */
 .bubble-system,
 .bubble-error {
@@ -463,6 +598,117 @@ html, body {
 .bubble-error {
   color: var(--err);
   border-color: var(--err);
+}
+
+/* Fase 7: detención manual. Indicador centrado con botón REANUDAR.
+   Tono ámbar (--warn): detenido ≠ error; el rojo queda para errores reales. */
+.bubble-stopped {
+  align-self: center;
+  max-width: 85%;
+  font-size: 11px;
+  color: var(--warn);
+  background: rgba(255, 179, 0, 0.07);
+  border: 1px dashed var(--warn);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bubble-stopped .bubble-text { white-space: normal; }
+
+.stopped-resume-btn {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--glow);
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stopped-resume-btn:hover:not(:disabled) {
+  background: rgba(0, 229, 255, 0.12);
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.35);
+}
+.stopped-resume-btn:disabled {
+  color: var(--text-dim);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------- markdown (asistente) */
+
+/* Burbujas .bubble-assistant y .bubble-user llevan .md-render; el resto
+   mantiene textContent plano. Anula pre-wrap para que el HTML fluya normal. */
+.bubble-text.md-render { white-space: normal; }
+
+.md-render > :first-child { margin-top: 0; }
+.md-render > :last-child  { margin-bottom: 0; }
+
+.md-render h1, .md-render h2, .md-render h3,
+.md-render h4, .md-render h5, .md-render h6 {
+  margin: 10px 0 4px;
+  color: var(--accent);
+  letter-spacing: 0.5px;
+}
+.md-render h1 { font-size: 16px; }
+.md-render h2 { font-size: 14px; }
+.md-render h3 { font-size: 13px; }
+
+.md-render p { margin: 4px 0; }
+
+.md-render ul, .md-render ol { margin: 4px 0; padding-left: 20px; }
+.md-render li { margin: 2px 0; }
+
+.md-render code {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+.md-render pre {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  overflow-x: auto;   /* bloques largos: scroll horizontal, no rompen el bubble */
+  max-width: 100%;
+}
+.md-render pre code {
+  background: none;
+  border: none;
+  padding: 0;
+}
+
+.md-render blockquote {
+  margin: 6px 0;
+  padding: 2px 10px;
+  border-left: 2px solid var(--accent-soft);
+  color: var(--text-dim);
+}
+
+.md-render a { color: var(--accent); text-decoration: none; }
+.md-render a:hover { color: var(--glow); text-decoration: underline; }
+
+.md-render table {
+  border-collapse: collapse;
+  margin: 6px 0;
+  max-width: 100%;
+}
+.md-render th, .md-render td {
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  text-align: left;
+}
+.md-render th { color: var(--accent); background: var(--panel-2); }
+
+.md-render hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 8px 0;
 }
 
 /* -------------------------------------------------------- compositor */
@@ -526,6 +772,31 @@ html, body {
 }
 .ghost-btn:disabled { opacity: .4; cursor: default; }
 
+/* ------------------------------------------------- banner del orquestador */
+
+/* Gate de salud: avisa de que el orquestador (llama-server) aún no está
+   operativo. Lo muestra/oculta app.js (.hidden); sin inline styles por la CSP. */
+.orch-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 1.5px;
+  color: var(--warn);
+  background: rgba(255, 179, 0, 0.08);
+  border: 1px solid var(--warn);
+  border-radius: 3px;
+}
+.orch-banner::before { content: "▸"; }
+.orch-banner-down {
+  color: var(--err);
+  background: rgba(255, 84, 112, 0.08);
+  border-color: var(--err);
+}
+
 /* ------------------------------------------------------ panel lateral */
 
 #side-panel {
@@ -558,6 +829,20 @@ html, body {
   font-family: var(--mono);
 }
 .panel-toggle:hover { color: var(--glow); }
+
+/* Panel de reloj y fecha (sidebar derecha; lo actualiza app.js) */
+#clock-panel { text-align: center; }
+#clock-time {
+  font-size: 26px;
+  letter-spacing: 2px;
+  color: var(--glow);
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.45);
+}
+#clock-date {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
 
 /* Anillo Cortana */
 .ring-wrap {
@@ -656,6 +941,9 @@ html, body {
   max-height: 180px;
   overflow-y: auto;
   font-size: 11px;
+  /* Plegable: transición suave al colapsar/expandir (el JS conmuta la
+     clase .collapsed en #activity-panel; sin inline styles, CSP-friendly). */
+  transition: max-height 0.25s ease, opacity 0.25s ease;
 }
 #activity-log li {
   padding: 3px 0;
@@ -665,7 +953,13 @@ html, body {
 }
 #activity-log li .ts { color: var(--accent-soft); margin-right: 6px; }
 
-#activity-panel.collapsed #activity-log { display: none; }
+/* Estado plegado: en vez de display:none (corte instantáneo) se anima
+   max-height/opacity a 0; overflow:hidden evita scroll durante la animación. */
+#activity-panel.collapsed #activity-log {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+}
 
 /* ----------------------------------------------------- modal permisos */
 
@@ -715,3 +1009,1612 @@ html, body {
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--accent-soft); }
+
+/* ===== Inspector de agente (Fase 2) ===== */
+
+/* Panel en flujo normal dentro de #chat-wrap (entre el disco y el chat-log).
+   El JS lo muestra quitando [hidden]; .is-collapsed solo oculta el cuerpo. */
+#agent-inspector {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin: 8px 0;
+  overflow: hidden;
+}
+
+#agent-inspector.is-collapsed #agent-inspector-body { display: none; }
+
+#agent-inspector-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+#agent-inspector-title {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--accent);
+}
+
+#agent-inspector-header button {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-dim);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+  transition: color .15s;
+}
+#agent-inspector-header button:hover { color: var(--accent); }
+
+#agent-inspector-body {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px 10px 10px;
+}
+
+.inspector-block h4 {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  margin-bottom: 4px;
+}
+
+.inspector-block + .inspector-block { margin-top: 10px; }
+
+/* Las reglas .md-render (sección "markdown (asistente)") ya son globales,
+   no están scoped a burbujas: se aplican tal cual dentro del inspector. */
+
+/* Agente seleccionado en el rail: borde de acento y resplandor sutil */
+.rail-item.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 179, 255, 0.35);
+}
+
+/* ===== Luces de estado (Fase 3) ===== */
+
+/* Utilidad genérica de ocultación (el resto del panel usa [hidden]) */
+.hidden { display: none; }
+
+/* Contenedor en la cabecera, entre .session-info y .session-actions.
+   El JS muestra/oculta el grupo quitando/poniendo la clase .hidden. */
+.status-lights {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+/* Punto de estado: cada luz reserva a su derecha el hueco de su etiqueta
+   cuando está activa, para no solaparse con la luz vecina. */
+.status-light {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--border);
+  transition: background .15s, box-shadow .15s;
+}
+
+/* Etiqueta flotante junto al punto (no ocupa flujo: no desplaza al vecino) */
+.status-light-label {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s;
+}
+
+.status-light.is-active .status-light-label { opacity: 1; }
+
+/* Luz COMPACTANDO: naranja claro (el --warn ámbar se queda corto de tono) */
+#light-compacting.is-active {
+  background: #ff9f2e;
+  box-shadow: 0 0 8px rgba(255, 159, 46, 0.6);
+  margin-right: 92px;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+#light-compacting.is-active .status-light-label { color: #ff9f2e; }
+
+/* Luz DELEGANDO: violeta, reservado exclusivamente a este estado */
+#light-delegating.is-active {
+  background: var(--violet);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.6);
+  margin-right: 84px;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+#light-delegating.is-active .status-light-label { color: var(--violet-glow); }
+
+/* En pantallas estrechas solo se muestra el punto, sin etiqueta */
+@media (max-width: 720px) {
+  .status-light-label { display: none; }
+  .status-lights { gap: 10px; }
+  #light-compacting.is-active,
+  #light-delegating.is-active { margin-right: 0; }
+}
+
+/* ===== Vistas unificadas y servicios (Fase 10) =====
+   Pestañas CONSOLA IA / SERVICIOS · LOGS, panel lateral compacto de
+   servicios y visor de logs. Todo con el HUD existente: sin morado,
+   sin dependencias externas. */
+
+/* Barra de pestañas bajo la cabecera */
+#view-tabs {
+  display: flex;
+  flex: none;   /* alto fijo en la columna flexible del body */
+  gap: 8px;
+  padding: 6px 16px 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.view-tab {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 7px 16px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+
+.view-tab:hover { color: var(--text); }
+
+.view-tab.is-active {
+  color: var(--accent);
+  border-color: var(--border);
+  background: var(--bg);
+  box-shadow: 0 -2px 10px rgba(0, 179, 255, 0.15) inset;
+}
+
+/* Conmutación de vistas: body.view-services la pone jarvis/services.js.
+   La regla de autor vence al atributo [hidden] del HTML. */
+#services-view { display: none; }
+body.view-services #layout { display: none; }
+body.view-services #services-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 12px;
+  padding: 12px 16px 16px;
+  /* Fluido: alto restante de la ventana (antes calc(100vh - 96px)) */
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+/* Columna de tarjetas de servicios */
+#services-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+#services-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  align-content: start;
+  margin-top: 10px;
+}
+
+.svc-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.svc-card:hover { border-color: var(--accent-soft); }
+
+.svc-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 179, 255, 0.35);
+}
+
+.svc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.svc-card-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.svc-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+}
+
+/* Fragmentos de la línea de metadatos (puerto, categoría, VRAM estimada) */
+.svc-card-port,
+.svc-card-cat,
+.svc-card-vram {
+  white-space: nowrap;
+}
+
+.svc-card-cat {
+  color: var(--accent);
+}
+
+.svc-card-vram {
+  color: var(--glow);
+}
+
+.svc-card-pid {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  min-height: 12px;
+}
+
+.svc-card-error {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--err);
+  word-break: break-word;
+}
+
+.svc-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* Variantes compactas de .hud-btn para las tarjetas */
+.svc-btn {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  padding: 4px 10px;
+}
+
+/* Badge de estado: misma paleta que las luces de estado (Fase 3) */
+.svc-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.svc-badge.st-stopped { color: var(--text-dim); border-color: var(--border); }
+.svc-badge.st-running { color: var(--ok); border-color: rgba(0, 255, 163, 0.5); }
+.svc-badge.st-starting,
+.svc-badge.st-stopping {
+  color: var(--warn);
+  border-color: rgba(255, 179, 0, 0.5);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.svc-badge.st-error { color: var(--err); border-color: rgba(255, 84, 112, 0.5); }
+
+/* Columna del visor de logs */
+#services-logs {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.svc-logs-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.svc-logs-head .panel-title { margin: 0; }
+
+#svc-logs-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#svc-logs {
+  flex: 1;
+  min-height: 0;
+  margin: 10px 0 0;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+}
+
+/* Panel lateral compacto: una fila por servicio */
+#services-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.svc-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: border-color .15s, background .15s;
+}
+
+.svc-quick-row:hover { background: var(--panel-2); }
+
+.svc-quick-row.is-selected {
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+.svc-quick-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.svc-quick-name {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.svc-quick-actions { display: flex; gap: 4px; }
+
+.svc-quick-btn {
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+
+.svc-quick-btn:hover { color: var(--accent); border-color: var(--accent); }
+.svc-quick-stop:hover { color: var(--err); border-color: var(--err); }
+
+/* Avisos "sin servicios" (placeholder hasta el primer snapshot) */
+.svc-quick-empty,
+.svc-card-empty {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  padding: 6px 2px;
+}
+
+/* Toast de errores del puente /api/services */
+#svc-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  /* Fluido: no desborda en ventanas estrechas (18px de margen por lado) */
+  max-width: min(380px, calc(100vw - 36px));
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--err);
+  border-radius: 8px;
+  box-shadow: 0 0 12px rgba(255, 84, 112, 0.35);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--err);
+  word-break: break-word;
+}
+
+/* Pantallas estrechas: la vista de servicios pasa a una columna */
+@media (max-width: 900px) {
+  body.view-services #services-view {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    /* El alto lo fija flex:1 de la regla base; ya no hace falta calc() */
+  }
+}
+
+/* =====================================================================
+   Fase 12 — Controles de voz (STT + TTS). Lógica en js/voice_hooks.js.
+   Paleta estricta del :root: sin morado fuera de #light-delegating.
+   ===================================================================== */
+
+/* Interruptor TTS en la barra superior */
+.tts-toggle {
+  min-width: 86px;
+}
+
+.tts-toggle.is-on {
+  color: var(--ok);
+  border-color: var(--ok);
+  box-shadow: 0 0 10px rgba(0, 255, 163, 0.25);
+}
+
+/* Botón de micrófono STT en el compositor */
+.mic-btn {
+  min-width: 56px;
+}
+
+/* Casilla "AUTOENVÍO" junto al MIC (fase 12): estilo ghost compacto.
+   La lógica y la persistencia viven en js/voice_hooks.js. */
+.auto-send-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  transition: color .15s;
+}
+.auto-send-toggle:hover { color: var(--glow); }
+.auto-send-toggle input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Estado "escuchando": texto y borde ámbar con pulso (la clase NO se aplica
+   sobre un botón deshabilitado; el guard es la bandera `listening` en JS). */
+.mic-btn.is-listening {
+  color: var(--warn);
+  border-color: var(--warn);
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%, 100% { box-shadow: 0 0 4px rgba(255, 179, 0, 0.35); }
+  50%      { box-shadow: 0 0 14px rgba(255, 179, 0, 0.75); }
+}
+
+/* Variante verde del toast compartido (#svc-toast) para avisos de voz */
+#svc-toast.is-ok {
+  border-color: var(--ok);
+  color: var(--ok);
+  box-shadow: 0 0 12px rgba(0, 255, 163, 0.35);
+}
+
+/* ---------------------------------------------------------------------
+   Apartado 4 — Vista GEMINI (chat restringido a D:\Repositorios).
+   Mismo patrón de conmutación que #services-view: la vista vive oculta
+   por su atributo `hidden`; `body.view-gemini` la muestra y oculta
+   #layout. La regla de autor vence al atributo [hidden], igual que en
+   la vista de servicios. Paleta azul/negro/cian, sin morado.
+   --------------------------------------------------------------------- */
+
+#gemini-view {
+  display: none;
+}
+
+body.view-gemini #layout {
+  display: none;
+}
+
+body.view-gemini #gemini-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+#gemini-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+#gemini-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Estado de configuración: cian "listo", ámbar/rojo "sin configurar" o error */
+#gemini-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+#gemini-status.is-ok { color: var(--ok); }
+#gemini-status.is-err { color: var(--warn); }
+
+/* Historial de la conversación (se auto-desplaza al final desde gemini.js) */
+#gemini-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.gm-bubble {
+  max-width: 85%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.gm-role {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+  color: var(--text-dim);
+}
+
+.gm-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Mensaje del usuario alineado a la derecha, borde cian */
+.gm-user {
+  align-self: flex-end;
+  border-color: var(--accent);
+}
+
+.gm-user .gm-role { color: var(--accent); }
+
+/* Respuesta de Gemini alineada a la izquierda */
+.gm-gm {
+  align-self: flex-start;
+}
+
+/* Indicador "Pensando…" y errores de petición */
+.gm-pending {
+  align-self: flex-start;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.gm-err {
+  align-self: flex-start;
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.gm-err .gm-role { color: var(--err); }
+
+/* Composer: textarea + fila de ruta opcional y botón enviar */
+#gemini-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#gemini-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 56px;
+  padding: 8px 10px;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+#gemini-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#gemini-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#gemini-path-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+#gemini-path {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+#gemini-path:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#gemini-send {
+  flex-shrink: 0;
+}
+
+/* Movil: la cabecera pasa a bloque apilado */
+@media (max-width: 900px) {
+  #gemini-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  #gemini-status {
+    text-align: left;
+  }
+
+  .gm-bubble {
+    max-width: 95%;
+  }
+}
+
+/* ===================================================================
+   Apartado 7 — Vista MAPA (Leaflet): patrón idéntico a #gemini-view.
+   body.view-map la muestra y oculta #layout. Los colores del mapa son
+   literales (paleta oscura del HUD) para no depender de variables.
+   =================================================================== */
+
+#map-view {
+  display: none;
+}
+
+body.view-map #layout {
+  display: none;
+}
+
+body.view-map #map-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+#map-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  background: #050a14;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+#map-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#map-search {
+  display: flex;
+  flex: 1;
+  min-width: 220px;
+}
+
+#map-search-input {
+  flex: 1;
+  padding: 6px 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+#map-search-input:focus {
+  outline: none;
+  border-color: #00b3ff;
+}
+
+#map-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+#map-status.is-err {
+  color: var(--err);
+}
+
+/* Chips clicables con los resultados de Nominatim */
+#map-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 0;
+}
+
+.map-result {
+  padding: 4px 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.map-result:hover {
+  border-color: #00b3ff;
+  color: #00e5ff;
+}
+
+/* Contenedor del mapa: ocupa el hueco restante */
+#map-panel {
+  flex: 1;
+  min-height: 0;
+  background: #050a14;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Integración visual de Leaflet con el HUD (sin inline styles) */
+.leaflet-container {
+  background: #050a14;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.leaflet-control-zoom a {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.leaflet-control-zoom a:hover {
+  background: #0a1a30;
+  color: #00e5ff;
+}
+
+.leaflet-control-attribution {
+  background: rgba(10, 18, 32, 0.8);
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.leaflet-control-attribution a {
+  color: var(--accent);
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 0 12px rgba(0, 179, 255, 0.25);
+}
+
+.leaflet-popup-content {
+  margin: 8px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  #map-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  #map-status {
+    white-space: normal;
+    text-align: left;
+  }
+
+  #map-search {
+    min-width: 0;
+  }
+}
+
+/* ============================================================
+   Apartado 8 — Vista CALENDARIO (#calendar-view, js/calendar.js)
+   ------------------------------------------------------------
+   body.view-calendar oculta #layout y muestra #calendar-view,
+   mismo patrón que #gemini-view / #map-view. Sin estilos inline
+   (CSP style-src 'self').
+   ============================================================ */
+
+#calendar-view {
+  display: none;
+}
+
+body.view-calendar #layout {
+  display: none;
+}
+
+body.view-calendar #calendar-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+#calendar-main {
+  position: relative;   /* ancla de las esquinas HUD */
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+/* Esquinas técnicas: mismo patrón 1px/opacidad baja que #topbar/.panel */
+#calendar-main::before,
+#calendar-main::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  opacity: .5;
+  pointer-events: none;
+}
+#calendar-main::before {
+  top: 3px;
+  left: 3px;
+  border-top: 1px solid var(--accent);
+  border-left: 1px solid var(--accent);
+}
+#calendar-main::after {
+  bottom: 3px;
+  right: 3px;
+  border-bottom: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+}
+
+/* Cabecera como barra HUD: panel oscuro + borde sutil */
+#calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  position: relative;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Filete cian inferior en la barra HUD (degradado hacia la derecha) */
+#calendar-head::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 40%;
+  bottom: 3px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), transparent);
+  opacity: .5;
+  pointer-events: none;
+}
+
+#calendar-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Botones ghost cian compactos dentro de la barra */
+#calendar-toolbar .hud-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  background: transparent;
+}
+
+#cal-title {
+  min-width: 150px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--glow);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* Barra de estado HUD: ok verde por defecto, ámbar en .is-err */
+#calendar-status {
+  margin-left: auto;
+  padding: 5px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--ok);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ok);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#calendar-status.is-err {
+  color: var(--warn);
+  border-left-color: var(--warn);
+}
+
+#calendar-body {
+  display: flex;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+#calendar-panel {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px;
+  overflow: auto;
+}
+
+/* Rejilla 7 columnas (lun-dom): cabecera + celdas del mes */
+#cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.cal-weekday {
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  padding: 4px 0;
+}
+
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+
+.cal-cell:hover {
+  border-color: var(--accent);
+}
+
+.cal-cell.is-empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+.cal-cell.is-empty:hover {
+  border-color: transparent;
+}
+
+.cal-day-num {
+  font-size: 13px;
+}
+
+/* Punto de eventos: píldora cian con texto oscuro */
+.cal-dot {
+  min-width: 16px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: bold;
+  text-align: center;
+}
+
+.cal-cell.has-events {
+  border-color: var(--accent);
+  box-shadow: 0 0 8px rgba(0, 179, 255, 0.2);
+}
+
+/* Hoy: borde cian brillante + número destacado */
+.cal-cell.is-today {
+  border-color: var(--glow);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.35);
+}
+
+.cal-cell.is-today .cal-day-num {
+  color: var(--glow);
+  text-shadow: 0 0 6px rgba(0, 229, 255, 0.6);
+}
+
+/* Día seleccionado: relleno cian tenue + borde fuerte */
+.cal-cell.is-selected {
+  background: rgba(0, 179, 255, 0.16);
+  border-color: var(--glow);
+  box-shadow: inset 0 0 12px rgba(0, 179, 255, 0.15);
+}
+
+/* Panel derecho: día seleccionado + formulario de alta */
+#calendar-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: clamp(240px, 30%, 340px);
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);   /* filete cian lateral HUD */
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+#calendar-day-title {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--glow);
+  text-transform: capitalize;
+  letter-spacing: 1px;
+}
+
+#calendar-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Fila de evento: tarjeta oscura con filete cian izquierdo */
+.cal-event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.cal-event-time {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.cal-event-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.cal-event-del {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cal-event-del:hover {
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.cal-empty {
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* Aviso ámbar cuando el backend no responde (js/calendar.js)
+   ya cubierto por #calendar-status.is-err en el bloque de cabecera */
+
+#calendar-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#calendar-time,
+#calendar-text {
+  padding: 6px 10px;
+  background: var(--bg);   /* más oscuro que el panel para contraste */
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+#calendar-time:focus,
+#calendar-text:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 8px rgba(0, 179, 255, 0.25);
+}
+
+#calendar-text {
+  flex: 1;
+  min-width: 120px;
+}
+
+/* Botón AÑADIR en cian de acento (el HTML trae .hud-btn-ok verde;
+   aquí se sobreescribe para mantener la paleta cian del calendario) */
+#calendar-add {
+  color: var(--accent);
+  border-color: rgba(0, 179, 255, 0.4);
+}
+
+#calendar-add:hover {
+  color: var(--glow);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px rgba(0, 179, 255, 0.35);
+}
+
+@media (max-width: 900px) {
+  #calendar-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  #calendar-status {
+    margin-left: 0;
+    white-space: normal;
+  }
+
+  #calendar-body {
+    flex-direction: column;
+  }
+
+  #calendar-day {
+    width: auto;
+  }
+}
+
+/* ===== Apartado 10c (T5b) — Vista VISIÓN ===== */
+/* Mismo patrón de conmutación que #gemini-view: la vista vive oculta por
+   su atributo `hidden`; `body.view-vision` la muestra y oculta #layout.
+   Paleta azul/negro/cian reutilizando las variables del tema. Sin morado. */
+
+#vision-view {
+  display: none;
+}
+
+body.view-vision #layout {
+  display: none;
+}
+
+body.view-vision #vision-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* Cabecera flex: título a la izquierda, estado a la derecha */
+#vision-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#vision-head .view-title {
+  font-size: 12px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--glow);
+}
+
+#vision-head .hud-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* Estado de la vista: cian "listo", ámbar "error" (mismo patrón que #gemini-status) */
+#vision-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+#vision-status.is-ok { color: var(--ok); }
+#vision-status.is-err { color: var(--warn); }
+
+/* Tarjeta de panel con borde sutil y margen entre paneles */
+.vision-panel {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.vision-panel h3 {
+  margin: 0 0 8px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* Fila de servicio: nombre a la izquierda, estado y botón a la derecha */
+.vision-svc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.vision-svc-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.vision-svc-state {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.vision-svc-state.is-ok { color: var(--ok); }
+.vision-svc-state.is-err { color: var(--warn); }
+
+/* Imagen de previsualización devuelta por el servicio */
+.vision-preview {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+}
+
+/* Texto de resultado en monoespaciada con salto de línea */
+.vision-result {
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  color: var(--text-dim);
+}
+
+.vision-result.is-err { color: var(--err); }
+
+/* Controles dentro de la vista: coherentes con el tema, focus cian */
+#vision-view input,
+#vision-view textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+#vision-view textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+#vision-view input:focus,
+#vision-view textarea:focus {
+  outline: none;
+  border-color: var(--glow);
+  box-shadow: 0 0 10px rgba(0, 179, 255, 0.35);
+}
+
+#vision-view button {
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--glow);
+  cursor: pointer;
+}
+
+#vision-view button:hover {
+  border-color: var(--accent);
+}
+
+#vision-view button:focus {
+  outline: none;
+  border-color: var(--glow);
+  box-shadow: 0 0 10px rgba(0, 179, 255, 0.35);
+}
+
+/* Variante de .svc-badge para el badge "IMAGEN": misma forma, acento cian */
+.svc-badge-img {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--glow);
+  white-space: nowrap;
+}
+
+/* ===== Modo CIBER (toggle del orquestador en la tarjeta de servicio) ===== */
+.svc-cyber-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+}
+
+.svc-cyber-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Input real oculto pero accesible (teclado + lector de pantalla). */
+.svc-cyber-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.svc-cyber-track {
+  position: relative;
+  width: 34px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.svc-cyber-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.svc-cyber-input:checked + .svc-cyber-track {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.35);
+}
+
+.svc-cyber-input:checked + .svc-cyber-track .svc-cyber-thumb {
+  transform: translateX(16px);
+  background: var(--glow);
+}
+
+.svc-cyber-input:focus-visible + .svc-cyber-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.svc-cyber-input:disabled + .svc-cyber-track {
+  opacity: 0.5;
+}
+
+.svc-cyber-text {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+}
+
+.svc-cyber-input:checked ~ .svc-cyber-text {
+  color: var(--glow);
+}
+
+.svc-cyber-note {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.svc-cyber-note.is-err {
+  color: var(--err);
+}
+
+/* ===== Markdown: burbujas usuario + previsualización composer ===== */
+
+/* Bloques de código dentro de la burbuja del usuario (fondo azulado): se
+   usan los tokens del panel para que el bloque destaque sin romper la
+   burbuja. blockquote y enlaces ya heredan --accent-soft/--glow del bloque
+   .md-render global. */
+.bubble-user .md-render pre,
+.bubble-user .md-render code {
+  background: var(--panel);
+  border-color: var(--accent-soft);
+}
+
+/* El panel de previsualización ocupa su propia fila bajo el textarea: el
+   compositor pasa a hacer wrap y el panel estira el 100% del ancho. */
+#composer {
+  flex-wrap: wrap;
+}
+
+.md-toggle.is-active {
+  color: var(--glow);
+  border-color: var(--accent);
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.3);
+}
+
+.md-preview {
+  flex: 1 0 100%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.md-preview-head {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+#md-preview-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Cuando el render markdown funciona, el HTML fluye normal (mismo reset que
+   las burbujas); si marked falla, queda el texto plano con pre-wrap. */
+#md-preview-body.md-render { white-space: normal; }

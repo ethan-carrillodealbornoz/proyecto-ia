@@ -3,10 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' __OPENCODE_BASE__ https://api.open-meteo.com">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' __OPENCODE_BASE__ https://api.open-meteo.com https://nominatim.openstreetmap.org https://router.project-osrm.org">
   <!-- URL base del servidor OpenCode: la sustituye console_window.py al
        preparar la copia temporal de web/ (placeholder __OPENCODE_BASE__). -->
   <meta name="opencode-base" content="__OPENCODE_BASE__">
+  <!-- PID del proceso OpenCode (OpenCodeServer.pid): lo sustituye
+       console_window.py al preparar la copia temporal (placeholder
+       __SERVER_PID__). app.js lo muestra en #session-pid. -->
+  <meta name="server-pid" content="__SERVER_PID__">
+  <!-- Límite de contexto del orquestador (SERVICES.context en config.py):
+       lo sustituye console_window.py (placeholder __CONTEXT_LIMIT__). -->
+  <meta name="context-limit" content="__CONTEXT_LIMIT__">
   <title>J.A.R.V.I.S — Consola IA</title>
   <link rel="stylesheet" href="css/theme.css">
 </head>
@@ -22,11 +29,44 @@
       <span class="sep">·</span>
       <span id="session-uptime">00:00:00</span>
     </div>
+
+    <!-- Luces de estado: el JS muestra el grupo quitando la clase .hidden y
+         enciende la que corresponda añadiendo .is-active a su span -->
+    <div id="status-lights" class="status-lights hidden">
+      <span id="light-compacting" class="status-light" title="Compactando contexto">
+        <span class="status-light-label">COMPACTANDO…</span>
+      </span>
+      <span id="light-delegating" class="status-light" title="Delegando en subagentes">
+        <span class="status-light-label">DELEGANDO…</span>
+      </span>
+    </div>
+
     <div class="session-actions">
+      <!-- Fase 12: interruptor TTS (lectura en voz alta). La lógica está en
+           js/voice_hooks.js; el estado real lo marca voice_status(). -->
+      <button id="btn-tts-toggle" class="hud-btn tts-toggle" type="button"
+              aria-pressed="false" disabled
+              title="Requiere la ventana JARVIS (pywebview)">VOZ OFF</button>
       <button id="btn-new-session" class="hud-btn" type="button"
               title="Crea una sesión nueva de OpenCode y limpia el chat">NUEVA SESIÓN</button>
     </div>
   </header>
+
+  <!-- Pestañas de vista (Fase 10): conmutan entre la consola de chat y la
+       vista de servicios/logs. La lógica está en js/services.js. -->
+  <nav id="view-tabs" aria-label="Vistas de la consola">
+    <button id="tab-chat" class="view-tab is-active" type="button"
+            aria-pressed="true" title="Chat con el orquestador OpenCode">CONSOLA IA</button>
+    <button id="tab-services" class="view-tab" type="button"
+            aria-pressed="false" title="Servicios locales y sus logs">SERVICIOS · LOGS</button>
+    <button id="tab-gemini" class="view-tab" type="button"
+            aria-pressed="false" title="Chat con Gemini restringido a D:\Repositorios">GEMINI</button>
+    <button id="tab-map" class="view-tab" type="button"
+            aria-pressed="false" title="Mapa con Leaflet: buscar, ruta">MAPA</button>
+    <button id="tab-calendar" class="view-tab" type="button"
+            aria-pressed="false" title="Calendario mensual con eventos (localStorage)">CALENDARIO</button>
+    <button id="tab-vision" class="view-tab" type="button" aria-pressed="false" title="Visión: analizar imagen y generar imágenes">VISIÓN</button>
+  </nav>
 
   <!-- Zona principal: rail izquierdo + chat + panel lateral -->
   <main id="layout">
@@ -51,8 +91,14 @@
       <!-- Estado compacto de conexión/sesión (el JS lo actualiza) -->
       <div id="rail-state">Conectando…</div>
 
-      <!-- Lista de actividad del rail; el JS crea <button class="rail-item">
-           con .rail-item-spinner y .rail-item-label -->
+      <!-- Jerarquía AGENTES/TAREAS al estilo OpenCode: el JS construye dentro
+           de #rail-activity la fila del orquestador y las tareas de los
+           subagentes (datos reales de SSE y de GET /session) -->
+      <div id="rail-agents-title" class="rail-section-title">AGENTES/TAREAS</div>
+
+      <!-- Lista de actividad del rail; el JS crea <div class="rail-item">
+           con .rail-item-spinner, .rail-item-label, .rail-item-text y
+           .rail-item-tokens -->
       <div id="rail-activity" aria-live="polite"></div>
 
       <!-- Acciones estáticas del rail -->
@@ -80,24 +126,79 @@
         </svg>
       </div>
 
+      <!-- Inspector de agente (Fase 2): muestra ORDEN, ESTADO e INFORME del
+           agente seleccionado en el rail. La lógica JS llega en fase
+           posterior; hidden como salvaguarda inicial (lo quita el JS). -->
+      <div id="agent-inspector" class="is-collapsed" hidden>
+        <div id="agent-inspector-header">
+          <span id="agent-inspector-title">INSPECTOR</span>
+          <button id="agent-inspector-toggle" type="button" title="Plegar/desplegar">▾</button>
+          <button id="agent-inspector-close" type="button" title="Cerrar inspector">✕</button>
+        </div>
+        <div id="agent-inspector-body">
+          <section class="inspector-block"><h4>ORDEN</h4><div id="inspector-orden" class="md-render"></div></section>
+          <section class="inspector-block"><h4>ESTADO</h4><div id="inspector-estado" class="md-render"></div></section>
+          <section class="inspector-block"><h4>INFORME</h4><div id="inspector-informe" class="md-render"></div></section>
+        </div>
+      </div>
+
       <!-- Historial de burbujas (usuario / asistente / sistema / error) -->
       <div id="chat-log" aria-live="polite"></div>
+
+      <!-- Gate de salud del orquestador (sesión 2026-12-15): visible mientras
+           llama-server no esté operativo. app.js lo muestra/oculta sondeando
+           /api/orchestrator/health; arranca visible (fail-closed). -->
+      <div id="orch-banner" class="orch-banner orch-banner-loading" role="alert">
+        <span id="orch-banner-text">ORQUESTADOR NO OPERATIVO — ESPERANDO MODELO</span>
+      </div>
 
       <!-- Compositor del mensaje -->
       <form id="composer" autocomplete="off">
         <textarea id="chat-input" rows="2"
                   placeholder="Mensaje para OpenCode… (Enter para enviar · Shift+Enter salto de línea)"></textarea>
         <div class="composer-actions">
+          <!-- Fase 12: micrófono STT. El texto reconocido se inserta en
+               #chat-input y, con "AUTOENVÍO" activo (opción por defecto),
+               se envía automáticamente al detectar el silencio. Desactivando
+               la casilla el texto queda para revisión manual. Lógica en
+               js/voice_hooks.js; preferencia persistida en localStorage. -->
+          <label class="auto-send-toggle"
+                 title="Envía automáticamente el mensaje dictado al detectar el silencio. Desactívalo para revisar el texto antes de enviarlo.">
+            <input type="checkbox" id="chk-auto-send" checked>
+            <span>AUTOENVÍO</span>
+          </label>
+          <!-- Previsualización markdown en vivo del mensaje (toggle "MD"):
+               muestra el panel #md-preview bajo el compositor. Preferencia
+               persistida en localStorage (js/app.js). -->
+          <button id="btn-md-preview" class="ghost-btn md-toggle" type="button"
+                  aria-pressed="false"
+                  title="Previsualización markdown en vivo del mensaje bajo el compositor">MD</button>
+          <button id="btn-mic" class="ghost-btn mic-btn" type="button" disabled
+                  title="Requiere la ventana JARVIS (pywebview)">MIC</button>
           <button id="btn-clean" class="ghost-btn" type="button"
                   title="Borra solo el historial visible del chat. La conversación de OpenCode se conserva en la sesión.">/clean</button>
           <button id="btn-abort" class="hud-btn hud-btn-danger" type="button"
                   title="Detiene la respuesta en curso de OpenCode">DETENER</button>
           <button id="btn-send" class="hud-btn" type="submit">ENVIAR ▸</button>
         </div>
+        <!-- Panel de previsualización markdown (toggle "MD"): ocupa su propia
+             fila bajo el textarea y las acciones (#composer hace wrap).
+             Oculto por defecto; app.js lo muestra cuando el toggle está activo
+             y hay contenido. type="button" implícito: no es un botón. -->
+        <div id="md-preview" class="md-preview hidden">
+          <div class="md-preview-head">MD PREVIEW</div>
+          <div id="md-preview-body" class="md-render"></div>
+        </div>
       </form>
     </section>
 
     <aside id="side-panel">
+      <!-- Reloj y fecha (hora local del equipo; los actualiza app.js) -->
+      <div id="clock-panel" class="panel">
+        <div id="clock-time">--:--:--</div>
+        <div id="clock-date">—</div>
+      </div>
+
       <!-- Anillo Cortana + contexto -->
       <div id="context-panel" class="panel">
         <h2 class="panel-title">CONTEXTO</h2>
@@ -108,7 +209,7 @@
             <span class="ring-sub">USADO</span>
           </div>
         </div>
-        <div id="context-tokens">0 / 32768 tokens</div>
+        <div id="context-tokens">0 / __CONTEXT_LIMIT__ tokens</div>
         <div class="bar-track"><div id="context-fill" class="bar-fill"></div></div>
         <div id="context-note">Sin datos todavía</div>
       </div>
@@ -125,6 +226,15 @@
         <div id="weather-note" class="weather-note">actualizando…</div>
       </div>
 
+      <!-- Servicios locales (Fase 10): fila compacta por servicio con
+           badge de estado y acciones rápidas. js/services.js las rellena. -->
+      <div id="services-panel" class="panel">
+        <h2 class="panel-title">SERVICIOS</h2>
+        <div id="services-quick">
+          <div class="svc-quick-empty">Sin servicios registrados</div>
+        </div>
+      </div>
+
       <!-- Log de actividad (colapsable) -->
       <div id="activity-panel" class="panel">
         <button id="activity-toggle" class="panel-title panel-toggle" type="button">
@@ -134,6 +244,138 @@
       </div>
     </aside>
   </main>
+
+  <!-- Vista SERVICIOS · LOGS (Fase 10): tarjetas de servicios con acciones
+       e histórico de logs. Se conmuta con #tab-chat / #tab-services;
+       body.view-services la hace visible y oculta #layout (theme.css). -->
+  <section id="services-view" hidden aria-label="Servicios locales y logs">
+    <div id="services-main">
+      <h2 class="panel-title">SERVICIOS LOCALES</h2>
+      <div id="services-list">
+        <div class="svc-card-empty">Sin servicios registrados</div>
+      </div>
+    </div>
+    <div id="services-logs">
+      <div class="svc-logs-head">
+        <h2 class="panel-title">VISOR DE LOGS</h2>
+        <span id="svc-logs-meta">Selecciona un servicio</span>
+      </div>
+      <pre id="svc-logs" tabindex="0" aria-label="Logs del servicio seleccionado">(sin servicio seleccionado)</pre>
+    </div>
+  </section>
+
+  <!-- Vista GEMINI (apartado 4): chat con Google Gemini cuyo acceso a disco
+       está restringido a D:\Repositorios por el backend (gemini_bridge.py).
+       Se conmuta con #tab-gemini; body.view-gemini la hace visible y oculta
+       #layout (theme.css). La lógica está en js/gemini.js. -->
+  <section id="gemini-view" hidden aria-label="Chat con Gemini">
+    <div id="gemini-main">
+      <div id="gemini-head">
+        <h2 class="panel-title">GEMINI · D:\REPOSITORIOS</h2>
+        <span id="gemini-status">Comprobando configuración…</span>
+      </div>
+      <div id="gemini-log" tabindex="0" aria-label="Conversación con Gemini" role="log"></div>
+      <form id="gemini-form" autocomplete="off">
+        <textarea id="gemini-input" rows="3" spellcheck="false"
+                  placeholder="Pregunta a Gemini sobre tu código en D:\Repositorios… (Enter envía, Shift+Enter salto de línea)"></textarea>
+        <div id="gemini-actions">
+          <label id="gemini-path-label" for="gemini-path">Ruta opcional
+            <input id="gemini-path" type="text" spellcheck="false"
+                   placeholder="D:\Repositorios\proyecto-ia"></label>
+          <button id="gemini-send" class="hud-btn" type="submit">ENVIAR</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Vista MAPA (apartado 7): mapa Leaflet 1.9.4 vendorizado en vendor/leaflet/
+       (carga perezosa desde js/map.js). Tiles CartoDB dark + búsqueda Nominatim
+       + ruta OSRM (punto A → punto B). Se conmuta con #tab-map;
+       body.view-map la hace visible y oculta #layout (theme.css).
+       La lógica está en js/map.js. -->
+  <section id="map-view" hidden aria-label="Mapa con Leaflet">
+    <div id="map-main">
+      <div id="map-head">
+        <h2 class="panel-title">MAPA · LEAFLET</h2>
+        <form id="map-search" autocomplete="off">
+          <input id="map-search-input" type="search" spellcheck="false"
+                 placeholder="Buscar lugar… (Nominatim)" aria-label="Buscar lugar en el mapa">
+        </form>
+        <span id="map-status" role="status">Mapa listo. Clic en un punto para fijar A.</span>
+        <button id="map-clear" class="hud-btn" type="button"
+                title="Limpia resultados y ruta; recentra el mapa">LIMPIAR</button>
+      </div>
+      <div id="map-results" aria-live="polite"></div>
+      <div id="map-panel" aria-label="Mapa interactivo de Leaflet"></div>
+    </div>
+  </section>
+
+  <!-- Vista CALENDARIO (apartado 8): calendario mensual futurista con eventos
+       por día, persistidos en localStorage (sin backend ni red). Se conmuta
+       con #tab-calendar; body.view-calendar la hace visible y oculta #layout
+       (theme.css). La lógica está en js/calendar.js. -->
+  <section id="calendar-view" hidden aria-label="Calendario con eventos">
+    <div id="calendar-main">
+      <div id="calendar-head">
+        <h2 class="panel-title">CALENDARIO · EVENTOS</h2>
+        <div id="calendar-toolbar">
+          <button id="cal-prev" class="hud-btn" type="button"
+                  title="Mes anterior" aria-label="Mes anterior">◀</button>
+          <span id="cal-title" role="status">…</span>
+          <button id="cal-next" class="hud-btn" type="button"
+                  title="Mes siguiente" aria-label="Mes siguiente">▶</button>
+          <button id="cal-today" class="hud-btn" type="button"
+                  title="Ir al mes y día actual">HOY</button>
+        </div>
+        <span id="calendar-status" role="status">Calendario listo.</span>
+      </div>
+      <div id="calendar-body">
+        <div id="calendar-panel">
+          <div id="cal-grid" role="grid" aria-label="Días del mes"></div>
+        </div>
+        <div id="calendar-day">
+          <h3 id="calendar-day-title">—</h3>
+          <ul id="calendar-events" aria-live="polite"></ul>
+          <form id="calendar-form" autocomplete="off">
+            <input id="calendar-time" type="time" aria-label="Hora del evento">
+            <input id="calendar-text" type="text" maxlength="120"
+                   placeholder="Nuevo evento… (máx. 120 caracteres)"
+                   aria-label="Texto del evento">
+            <button id="calendar-add" class="hud-btn hud-btn-ok" type="submit">AÑADIR</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Visión: análisis de imagen (SmolVLM2) y generación (ComfyUI); lógica en js/vision.js -->
+  <section id="vision-view" hidden aria-label="Visión y generación de imágenes">
+    <div id="vision-head"><h2 class="view-title">VISIÓN</h2><span id="vision-status" class="hud-status"></span></div>
+    <div class="vision-panel">
+      <h3>Servicios de imagen</h3>
+      <div class="vision-svc"><span class="vision-svc-name">SmolVLM2 · visión (:8082)</span><span id="vision-state-vision" class="vision-svc-state">—</span><button id="vision-btn-vision" class="hud-btn" type="button">Activar</button></div>
+      <div class="vision-svc"><span class="vision-svc-name">ComfyUI · generación (:8188)</span><span id="vision-state-comfyui" class="vision-svc-state">—</span><button id="vision-btn-comfyui" class="hud-btn" type="button">Activar</button></div>
+      <button id="vision-restore" class="hud-btn" type="button" hidden>Restaurar</button>
+    </div>
+    <div class="vision-panel">
+      <h3>Analizar imagen</h3>
+      <input id="vision-file" type="file" accept="image/*">
+      <img id="vision-preview" class="vision-preview" hidden alt="Previsualización">
+      <input id="vision-analyze-prompt" type="text" placeholder="Pregunta opcional sobre la imagen">
+      <button id="vision-analyze-btn" class="hud-btn" type="button">Analizar</button>
+      <div id="vision-analyze-result" class="vision-result"></div>
+    </div>
+    <div class="vision-panel">
+      <h3>Generar imagen</h3>
+      <textarea id="vision-gen-prompt" rows="3" placeholder="Describe la imagen (estilo HUD azul-negro/cian por defecto)"></textarea>
+      <button id="vision-gen-btn" class="hud-btn" type="button">Generar</button>
+      <img id="vision-gen-result" class="vision-preview" hidden alt="Imagen generada">
+      <div id="vision-gen-path" class="vision-result"></div>
+    </div>
+  </section>
+
+  <!-- Aviso breve de errores del puente /api/services (js/services.js) -->
+  <div id="svc-toast" class="hidden" role="status" aria-live="polite"></div>
 
   <!-- Modal de permisos: el JS lo abre añadiendo .is-open (display:flex)
        y lo cierra quitando la clase. hidden como salvaguarda inicial. -->
@@ -150,7 +392,25 @@
     </div>
   </div>
 
+  <!-- Markdown offline para las burbujas del asistente: marked + DOMPurify
+       vendorizados en vendor/ (mismo origen, cubiertos por script-src 'self').
+       Sin CDN ni recursos externos en runtime. -->
+  <script src="vendor/purify.min.js"></script>
+  <script src="vendor/marked.min.js"></script>
   <script src="js/voice_hooks.js"></script>
-  <script src="js/app.js"></script>
+  <!-- Fase 10: define window.JarvisServices; app.js lo inicializa en boot() -->
+  <script src="js/services.js"></script>
+  <!-- Apartado 4: define window.JarvisGemini; app.js lo inicializa en boot() -->
+  <script src="js/gemini.js"></script>
+  <!-- Apartado 7: define window.JarvisMap; app.js lo inicializa en boot().
+       Leaflet (vendor/leaflet/) se carga de forma perezosa la primera vez que
+       se abre la pestaña MAPA, no con <script> estático aquí. -->
+   <script src="js/map.js"></script>
+   <!-- Apartado 8: define window.JarvisCalendar; app.js lo inicializa en boot().
+        Sin dependencias externas: los eventos se persisten en localStorage. -->
+   <script src="js/calendar.js"></script>
+   <!-- Visión: define window.JarvisVision; app.js lo inicializa en boot() -->
+   <script src="js/vision.js"></script>
+   <script src="js/app.js"></script>
 </body>
 </html>

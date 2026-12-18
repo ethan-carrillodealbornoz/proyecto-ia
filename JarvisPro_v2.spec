@@ -1,10 +1,15 @@
-﻿# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
+binaries = [('D:/Repositorios/proyecto-ia/.venv/Lib/site-packages/winpty/winpty-agent.exe', 'winpty'), ('D:/Repositorios/proyecto-ia/.venv/Lib/site-packages/winpty/OpenConsole.exe', 'winpty')]
+binaries += collect_dynamic_libs('winpty')
+
 
 a = Analysis(
-    ['D:/Repositorios/proyecto-ia/src/jarvis_pro/main.py'],
+    ['src/jarvis_pro/main.py'],
     pathex=[],
-    binaries=[],
-    datas=[('D:/Repositorios/proyecto-ia/src/jarvis_pro/ai_console/web', 'jarvis_pro/ai_console/web')],
+    binaries=binaries,
+    datas=[('src/jarvis_pro/ai_console/web', 'jarvis_pro/ai_console/web')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
