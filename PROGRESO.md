@@ -514,4 +514,41 @@ Nota: se creó REPO_MAP.md (versión inicial) para no re-analizar el repo comple
   2. Frontend con URLs relativas same-origin (`/opencode/…`); actualizar CSP (`connect-src 'self'`) y `getBase()`/`FALLBACK_BASE` en `app.js`.
   3. Mantener `opencode serve` bind-eado a `127.0.0.1`.
   4. Verificar local + remoto y actualizar CHANGELOG/docs.
-- **Estado:** diagnóstico completado; implementación pendiente.
+- **Estado:** diagnóstico completado; **implementado 2026-12-20** (T1-T4, ver abajo).
+
+---
+
+## Cambio 2026-12-20 — Acceso remoto real: proxy inverso, sesión global única y sincronización en tiempo real
+
+**Objetivo:** implementar el plan de fix del diagnóstico 2026-12-18 (T1-T4) para que la Consola IA funcione de forma remota (Tailscale) con una única sesión global sincronizada entre dispositivos.
+
+### T1 — Proxy inverso `/opencode/*` (fix del diagnóstico 2026-12-18)
+
+- `console_window.py` (`_FrontendServer`): `_OPENCODE_PREFIX = "/opencode"`; `/opencode/session` → `/session` (`target = parsed.path[len(_OPENCODE_PREFIX):] or "/"`).
+- Reenvío a `http://127.0.0.1:{puerto}` con streaming SSE real (flush por chunk), strip de cabeceras hop-by-hop y de cookies/token del upstream; `_is_opencode_path()` se enruta primero en `do_GET`.
+- El upstream se inyecta solo desde Python (`OpenCodeServer.base_url`) → sin SSRF; `opencode serve` sigue bind-eado a `127.0.0.1`.
+- Errores: `_service_error()` mapea "Servicio desconocido" → 404, errores de lanzamiento → 500, resto → 409; upstream caído → 502/503; petición chunked → 411 (`_reject_chunked`).
+
+### T2 — Frontend same-origin + CSP endurecida
+
+- `app.js`: `getBase()` = `window.location.origin + "/opencode"`; `opencodeFetch()` con `X-Jarvis-Token` y `credentials: "same-origin"`.
+- Sin trazas de `FALLBACK_BASE`/`opencode-base`/`__OPENCODE_BASE__` en `src/jarvis_pro` (grep 2026-12-20: sin matches); solo quedan las metas dinámicas `server-pid` y `context-limit`.
+- CSP en `web/index.html:6`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' https://api.open-meteo.com https://nominatim.openstreetmap.org https://router.project-osrm.org`.
+
+### T3 — Sesión global única (store + manager)
+
+- `session_store.py` (180 líneas): store persistente en `%APPDATA%\JarvisPro\active_session.json` (`config.ACTIVE_SESSION_PATH`); escritura atómica (mkstemp + `os.replace` tras `flush`/`os.fsync`); esquema inválido → cuarentena a `<nombre>.corrupt.<timestamp>`; caché protegida con `RLock`.
+- `session_manager.py` (308 líneas): `SSE_HEARTBEAT_S = 20.0`, `_SUBSCRIBER_MAXSIZE = 16`; `create_session()` idempotente (`secrets.token_hex(16)`, `revision: 1`; fallo de persistencia → 500); `activate_session(session_id, expected_revision=None)` con control optimista (`SessionConflictError` → 409); `stream_events` emite `session.active.changed` + heartbeat y hace `unsubscribe` en `finally`; `get_default_manager()` con doble comprobación bajo `_DEFAULT_MANAGER_LOCK`.
+
+### T4 — Endpoints de sesión, gate 409 y sincronización en tiempo real
+
+- Endpoints: `GET /api/session/state` (500 "Error interno al leer la sesión global."), `POST /api/session/new` (idempotente), `PUT /api/session/active` (cuerpo inválido → 400; conflicto → 409 `{"ok": False, "error": "session_conflict", ...}`), `GET /api/session/events` (SSE).
+- Gate de prompts (`_session_gate_denied()` + `_SESSION_PROMPT_RE`): solo `POST/PUT/PATCH/DELETE` de prompt (`/session/<id>/prompt`, `/prompt_async`); fail-open si no hay sesión activa o la lectura falla. Se aplica en `_proxy()` tras la auth y antes del relay.
+- `app.js`: guard anti-stale `sessionGeneration`, `syncSessionSelector()`, `clearActiveSession()` ("Sin sesión activa. Pulsa NUEVA SESIÓN para empezar."), `adoptGlobalSession()`/`applyGlobalSessionState()`, `loadSessionState()` nunca auto-crea sesión, reconexión SSE con backoff exponencial (1 s → 30 s, aviso único), `handleEvent` procesa `message.part.delta`.
+
+**Verificación** (automática, 2026-12-20):
+- `py_compile` OK en los 4 módulos; `node --check web/js/app.js` OK.
+- `python main.py --check` → `RESULTADO: TODO CORRECTO` (exit 0); `git diff --check` limpio.
+- Revisión línea a línea del código sin hallazgos.
+
+**Pendiente:** validación manual multi-dispositivo por Tailscale; commit de los cambios.

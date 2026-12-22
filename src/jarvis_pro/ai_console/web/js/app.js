@@ -60,7 +60,6 @@
 
   /* ------------------------------------------------------- constantes */
 
-  var FALLBACK_BASE = "http://127.0.0.1:4096"; // si falta el <meta> base
   // Límite de contexto real del modelo: lo inyecta console_window.py desde
   // SERVICES.context (config.py) en la meta <context-limit>. Si la meta
   // falta o conserva el placeholder __CONTEXT_LIMIT__, se usa el valor por
@@ -80,6 +79,15 @@
   // (console_window.py), que a su vez sondea /health de llama-server.
   var ORCH_HEALTH_URL = "/api/orchestrator/health";
   var ORCH_POLL_MS = 3000;       // refresco del sondeo cada 3 s
+
+  // Tarea 4: sesión activa global compartida entre ventanas (pywebview y
+  // navegadores vía Tailscale). Endpoints same-origin del backend
+  // (console_window.py); nunca URLs absolutas para no cruzar origins.
+  var SESSION_STATE_URL = "/api/session/state";
+  var SESSION_ACTIVE_URL = "/api/session/active";
+  var SESSION_EVENTS_URL = "/api/session/events";
+  var SESSION_RECONNECT_MIN_MS = 1000;   // primer reintento del canal SSE
+  var SESSION_RECONNECT_MAX_MS = 30000; // techo del backoff exponencial
 
   /* ------------------------------------------------------------ estado */
 
@@ -149,22 +157,92 @@
   var MD_PREVIEW_LS_KEY = "jarvis.composer.mdpreview";
   var MD_PREVIEW_DEBOUNCE_MS = 200;
 
+  // Tarea 4: estado de la sesión global (fuente de verdad: backend).
+  var sessionState = null;             // último objeto de estado leído
+  var sessionGeneration = 0;          // contador anti-stale de adopciones
+  var sessionEs = null;               // EventSource del canal de sesión
+  var sessionEventsStarted = false;   // guard anti-duplicado de conexión
+  var sessionReconnectAttempts = 0;   // intentos consecutivos de reconexión
+  var sessionReconnectTimer = null;   // timer pendiente del backoff
+  var sessionBannerEl = null;         // banner "sin sesión" (idempotente)
+  var sessionEventsWarned = false;    // log de caída del canal, una vez
+
   /* ------------------------------------------------------------ helpers */
 
   function $(id) { return document.getElementById(id); }
 
   function getBase() {
-    var meta = document.querySelector('meta[name="opencode-base"]');
-    var base = meta ? (meta.getAttribute("content") || "").trim() : "";
-    if (!base || base === "__OPENCODE_BASE__") { return FALLBACK_BASE; }
-    while (base.charAt(base.length - 1) === "/") {
-      base = base.slice(0, -1);
+    return window.location.origin + "/opencode";
+  }
+
+  // Única vía hacia la API de OpenCode: ruta same-origin /opencode/* (proxy
+  // inverso servido por console_window.py), cookie jarvis_session y header
+  // X-Jarvis-Token. No llamar a fetch/getBase directamente para la API.
+  function opencodeFetch(path, options) {
+    options = options || {};
+
+    var headers = Object.assign(
+        {},
+        options.headers || {}
+    );
+
+    var token = window.JarvisAuth &&
+        window.JarvisAuth.token();
+
+    if (token) {
+        headers["X-Jarvis-Token"] = token;
     }
-    return base;
+
+    return fetch(getBase() + path, Object.assign(
+        {},
+        options,
+        {
+            headers: headers,
+            credentials: "same-origin"
+        }
+    )).then(function (res) {
+        // 401 = token caducado/cambiado: recargar una sola vez para que la
+        // página revalide credenciales (la cookie jarvis_session ya no vale).
+        if (res.status === 401 &&
+            !sessionStorage.getItem("jarvis.auth401.reload")) {
+            try {
+                sessionStorage.setItem("jarvis.auth401.reload", "1");
+            } catch (e) { /* sessionStorage no disponible: seguimos sin recarga */ }
+            window.location.reload();
+        }
+        return res;
+    });
+  }
+
+  // Tarea 4: fetch same-origin para los endpoints /api/session/* con el
+  // token de JarvisAuth. URL relativa siempre (nunca absolute) para no
+  // cruzar origins en despliegues Tailscale. En 401 fuerza un reload
+  // único (mismo patrón que opencodeFetch) para re-autenticar.
+  function sessionFetch(path, options) {
+    var opts = options || {};
+    var headers = Object.assign({}, opts.headers);
+    try {
+      if (window.JarvisAuth && typeof window.JarvisAuth.token === "function") {
+        var token = window.JarvisAuth.token();
+        if (token) { headers["X-Jarvis-Token"] = token; }
+      }
+    } catch (e) { /* sin token: el backend responderá 401 y se recarga */ }
+    var init = Object.assign({}, opts, { headers: headers, credentials: "same-origin" });
+    return fetch(window.location.origin + path, init).then(function (res) {
+      if (res.status === 401) {
+        try {
+          if (!sessionStorage.getItem("jarvis.auth401.reload")) {
+            sessionStorage.setItem("jarvis.auth401.reload", "1");
+            window.location.reload();
+          }
+        } catch (e2) { /* storage no disponible: continuar */ }
+      }
+      return res;
+    });
   }
 
   // Lee una meta entera positiva; si falta, no es un entero o conserva su
-  // placeholder (__...__), devuelve el fallback (mismo patrón que getBase).
+  // placeholder (__...__), devuelve el fallback.
   function readMetaInt(name, fallback) {
     var meta = document.querySelector('meta[name="' + name + '"]');
     var raw = meta ? (meta.getAttribute("content") || "").trim() : "";
@@ -633,7 +711,7 @@
     }
     var id = pendingPermission.id;
     setPermButtonsEnabled(false);
-    fetch(getBase() + "/permission/" + encodeURIComponent(id) + "/reply", {
+    opencodeFetch("/permission/" + encodeURIComponent(id) + "/reply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ reply: reply })
@@ -1020,7 +1098,7 @@
   // todos terminan, marca las tareas del rail como finalizadas.
   function refreshSubagents() {
     if (!subagentSessions.length) return;
-    fetch(getBase() + "/session")
+    opencodeFetch("/session")
       .then(function (res) {
         if (!res.ok) { throw new Error("HTTP " + res.status); }
         return res.json();
@@ -1107,7 +1185,9 @@
   /* ------------------------------------------------ sesiones (rail/topbar) */
 
   function loadSessions() {
-    fetch(getBase() + "/session")
+    // Tarea 4: se devuelve la promesa para poder encadenarla en boot() y
+    // repoblar el selector solo después de leer el estado global.
+    return opencodeFetch("/session")
       .then(function (res) {
         if (!res.ok) { throw new Error("HTTP " + res.status); }
         return res.json();
@@ -1195,7 +1275,7 @@
   // restauran en estado final (restoreRailTask), sin luces ni sondeo.
   function loadHistory(reqSessionId) {
     if (!reqSessionId) return;
-    fetch(getBase() + "/session/" + reqSessionId + "/message")
+    opencodeFetch("/session/" + reqSessionId + "/message")
       .then(function (res) {
         if (!res.ok) { throw new Error("HTTP " + res.status); }
         return res.json();
@@ -1574,8 +1654,9 @@
   }
 
   function createSession() {
-    var base = getBase();
-    fetch(base + "/session", {
+    // Tarea 4: invalidar adopciones asíncronas en vuelo antes de crear sesión.
+    bumpSessionGeneration();
+    opencodeFetch("/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({})
@@ -1605,6 +1686,10 @@
           registerMainAgent(); // registra al orquestador con la sesión nueva
           startUptime(); // cronómetro de sesión en #session-uptime
           loadSessions(); // refrescar el selector del rail con la sesión nueva
+          // Tarea 4: vincular la sesión creada como sesión global activa.
+          // hideSessionBanner quita el aviso si la UI estaba en "sin sesión".
+          hideSessionBanner();
+          linkGlobalSession(sessionId);
         } else {
           log("Aviso: /session respondió sin id");
         }
@@ -1662,14 +1747,29 @@
     setBusy(true);
     refreshInspector(); // si el inspector del orquestador está abierto, refleja el turno nuevo
 
-    var base = getBase();
     // Modelo y agente los decide el servidor con su config por defecto.
-    fetch(base + "/session/" + sessionId + "/prompt_async", {
+    opencodeFetch("/session/" + sessionId + "/prompt_async", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ parts: [{ type: "text", text: text }] })
     })
       .then(function (res) {
+        // Tarea 4: el gate de sesión del backend rechaza (409) turnos cuya
+        // sesión no coincide con la sesión global activa. Se notifica y se
+        // sincroniza con la realidad; no se lanza error genérico ni se
+        // reenvía el turno automáticamente.
+        if (res.status === 409) {
+          return res.json().catch(function () { return null; }).then(function (data) {
+            var msg = (data && data.message) || "La sesión global activa es distinta a la de este turno.";
+            log("Aviso: turno rechazado por el gate de sesión: " + msg);
+            addErrorBubble(msg);
+            setBusy(false);
+            var me = agentRegistry[sessionId];
+            if (me && me.estado === "Trabajando…") { me.estado = "Inactivo"; }
+            refreshInspector();
+            loadSessionState(); // sincroniza la UI con la sesión global real
+          });
+        }
         if (!res.ok) { throw new Error("HTTP " + res.status); }
         scrollBottom();
       })
@@ -1690,8 +1790,7 @@
     manualAbortPending = true; // Fase 7: el próximo session.error/session.idle es por nuestra detención
     setRing("stopped"); // el anillo pasa a estado detenido hasta el próximo turno
     closePermissionModal(); // tras detener, ningún permiso queda pendiente
-    var base = getBase();
-    fetch(base + "/session/" + sessionId + "/abort", { method: "POST" })
+    opencodeFetch("/session/" + sessionId + "/abort", { method: "POST" })
       .catch(function (err) { log("Error al detener: " + err.message); });
     // el cuerpo (200 / JSON true) se ignora: el estado real llega por SSE
   }
@@ -1752,6 +1851,325 @@
     // mantiene intacto; el próximo message.updated restaurará los valores reales)
     resetContextPanel();
     log("Vista de chat limpiada (/clean local; sesión intacta en el servidor)");
+  }
+
+  /* ------------------------------------------------ sesión global (Tarea 4) */
+
+  // Tarea 4: la sesión activa global vive en el backend (session_manager) y
+  // se sincroniza entre ventanas (pywebview y navegadores vía Tailscale).
+  // bumpSessionGeneration invalida cualquier adopción asíncrona en vuelo: al
+  // cambiar de sesión, las promesas anteriores detectan que su generación ya
+  // no es la vigente y se descartan sin tocar la UI.
+  function bumpSessionGeneration() {
+    sessionGeneration++;
+    return sessionGeneration;
+  }
+
+  // Refleja sessionId en el selector #session-list sin forzar cambios de
+  // sesión (el cambio real pasa siempre por activateGlobalSession).
+  function syncSessionSelector() {
+    var sel = $("session-list");
+    if (!sel) return;
+    if (sessionId) { sel.value = sessionId; }
+    // Si el id aún no está entre las opciones, el navegador deja el selector
+    // sin selección; loadSessions repoblará la lista y marcará la activa.
+  }
+
+  // Banner "sin sesión activa": la única acción posible es explícita
+  // (NUEVA SESIÓN). Se construye con CSSOM mediante asignaciones individuales
+  // a el.style.* porque la CSP del index.html solo permite style-src 'self'
+  // (nada de cssText ni atributos style con contenido arbitrario).
+  function showSessionBanner(message) {
+    var logEl = $("chat-log");
+    if (!logEl || !logEl.parentNode) return;
+    if (sessionBannerEl && sessionBannerEl.parentNode) {
+      var msgEl = sessionBannerEl.querySelector(".session-banner-msg");
+      if (msgEl && message) { msgEl.textContent = message; }
+      return; // ya visible: solo se actualiza el mensaje
+    }
+    var el = document.createElement("div");
+    el.id = "session-banner";
+    el.setAttribute("role", "alert");
+    el.style.display = "flex";
+    el.style.alignItems = "center";
+    el.style.gap = "12px";
+    el.style.margin = "12px";
+    el.style.padding = "10px 14px";
+    el.style.border = "1px solid #ffb300";
+    el.style.borderRadius = "8px";
+    el.style.background = "rgba(255, 179, 0, 0.08)";
+    el.style.color = "#ffb300";
+    el.style.fontSize = "13px";
+    var span = document.createElement("span");
+    span.className = "session-banner-msg";
+    span.textContent = message || "Sin sesión activa.";
+    el.appendChild(span);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "NUEVA SESIÓN";
+    btn.style.background = "transparent";
+    btn.style.border = "1px solid #ffb300";
+    btn.style.borderRadius = "6px";
+    btn.style.color = "#ffb300";
+    btn.style.padding = "6px 12px";
+    btn.style.cursor = "pointer";
+    btn.style.fontSize = "13px";
+    btn.addEventListener("click", function () {
+      hideSessionBanner();
+      createSession();
+    });
+    el.appendChild(btn);
+    logEl.parentNode.insertBefore(el, logEl);
+    sessionBannerEl = el;
+    log("Aviso: " + (message || "sin sesión activa"));
+  }
+
+  function hideSessionBanner() {
+    if (sessionBannerEl && sessionBannerEl.parentNode) {
+      sessionBannerEl.parentNode.removeChild(sessionBannerEl);
+    }
+    sessionBannerEl = null;
+  }
+
+  // Sin sesión global: se limpia la UI local. NO se llama a createSession():
+  // la creación es una acción explícita del usuario (banner o botón NUEVA
+  // SESIÓN). Nota: el cronómetro #session-uptime no se detiene aquí porque
+  // no existe stopUptime(); se documenta en el informe de la tarea.
+  function clearActiveSession() {
+    sessionId = null;
+    sessionState = null;
+    bumpSessionGeneration();
+    resetAgentRail();
+    closeInspector();
+    var logEl = $("chat-log");
+    if (logEl) { logEl.innerHTML = ""; }
+    bubbles = {};
+    messageRoles = {};
+    currentAssistantId = null;
+    abortedByUser = false;
+    manualAbortPending = false; // la detención no sobrevive a la pérdida de sesión
+    removeStoppedIndicator();
+    lastUserPrompt = "";
+    contextUpdatedThisTurn = false;
+    resetContextPanel();
+    closePermissionModal();
+    updateRailState();
+    syncSessionSelector();
+    showSessionBanner("Sin sesión activa. Pulsa NUEVA SESIÓN para empezar.");
+  }
+
+  // Adopta la sesión global activada en otra ventana: mismo reset que
+  // switchSession, más arranque del cronómetro local y sincronización del
+  // selector. bumpSessionGeneration descarta cualquier adopción anterior.
+  function adoptGlobalSession(id) {
+    bumpSessionGeneration();
+    sessionId = id;
+    resetAgentRail(); // los subagentes de la sesión anterior desaparecen
+    closeInspector();
+    registerMainAgent(); // el orquestador pasa a ser la nueva sesión activa
+    var logEl = $("chat-log");
+    if (logEl) { logEl.innerHTML = ""; }
+    bubbles = {};
+    messageRoles = {};
+    currentAssistantId = null;
+    abortedByUser = false;
+    manualAbortPending = false;
+    removeStoppedIndicator();
+    lastUserPrompt = "";
+    contextUpdatedThisTurn = false;
+    resetContextPanel();
+    closePermissionModal();
+    hideSessionBanner();
+    startUptime(); // cronómetro de sesión en #session-uptime
+    log("Sesión global adoptada: " + id);
+    loadHistory(id); // repuebla chat y rail con el historial de la sesión
+    updateRailState();
+    syncSessionSelector();
+  }
+
+  // Aplica el estado global recibido (SSE o GET). El listener SSE no lleva
+  // guard de generación: el JS es monohilo y no hay await entre leer el
+  // evento y aplicar el estado; la protección anti-stale real vive en
+  // linkGlobalSession/adoptGlobalSession.
+  function applyGlobalSessionState(state) {
+    sessionState = state && typeof state === "object" ? state : null;
+    var nextId = sessionState && sessionState.session_id ? sessionState.session_id : null;
+    if (!nextId) { clearActiveSession(); return; }
+    if (nextId === sessionId) { syncSessionSelector(); return; }
+    adoptGlobalSession(nextId);
+  }
+
+  // Lee el estado global al arrancar (y tras un 409 del gate). Sin sesión:
+  // clearActiveSession pinta el banner; nunca se auto-crea sesión.
+  function loadSessionState() {
+    return sessionFetch(SESSION_STATE_URL)
+      .then(function (res) {
+        if (!res.ok) { throw new Error("HTTP " + res.status); }
+        return res.json();
+      })
+      .then(function (data) {
+        applyGlobalSessionState(data && data.state ? data.state : null);
+      })
+      .catch(function (err) {
+        log("Aviso: no se pudo leer la sesión global (" + err.message + ").");
+      });
+  }
+
+  // Vincula la sesión global con una sesión OpenCode recién creada:
+  // PUT /api/session/active {session_id, expected_revision}. El backend
+  // responde 409 si ya hay otra sesión activa (o la revisión va obsoleta).
+  function linkGlobalSession(id) {
+    var gen = sessionGeneration;
+    var body = { session_id: id };
+    if (sessionState && sessionState.revision != null) {
+      body.expected_revision = sessionState.revision;
+    }
+    return sessionFetch(SESSION_ACTIVE_URL, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (res.ok) {
+          if (data && data.state) { sessionState = data.state; }
+          syncSessionSelector();
+          return true;
+        }
+        if (res.status === 409) {
+          var msg = (data && data.message) || "Ya hay otra sesión activa en otra ventana.";
+          log("Aviso: la activación fue rechazada por el gate de sesión: " + msg);
+          addErrorBubble(msg);
+          // Se sincroniza con la realidad (adoptar la global vigente o el
+          // banner si quedó invalidada) en vez de dejar la UI en una sesión
+          // que el gate rechazaría en el primer prompt.
+          loadSessionState();
+          return false;
+        }
+        var msg2 = (data && data.message) || ("HTTP " + res.status);
+        log("Aviso: no se pudo vincular la sesión global (" + msg2 + ").");
+        return false;
+      });
+    }).then(function (ok) {
+      // Anti-stale: si entre medias el usuario creó otra sesión o cambió la
+      // global, esta respuesta ya no aplica (la generación cambió).
+      if (gen !== sessionGeneration) { return false; }
+      if (ok) { hideSessionBanner(); }
+      return ok;
+    }).catch(function (err) {
+      log("Aviso: error de red al vincular la sesión global (" + err.message + ").");
+      return false;
+    });
+  }
+
+  // Cambio de sesión desde el selector #session-list: PUT /api/session/active
+  // con la revisión conocida. 409 = otra ventana activó otra sesión: se
+  // notifica y se revierte el selector al estado global conocido, sin volver
+  // a leer estado para no entrar en bucles de adopción.
+  function activateGlobalSession(id) {
+    if (!id) {
+      // No existe ruta HTTP para invalidar la sesión global
+      // (invalidate_session no tiene endpoint): solo se desmarca el selector;
+      // el backend seguirá exigiendo sesión hasta que otra ventana cree una.
+      syncSessionSelector();
+      return;
+    }
+    if (id === sessionId) { syncSessionSelector(); return; }
+    var body = { session_id: id };
+    if (sessionState && sessionState.revision != null) {
+      body.expected_revision = sessionState.revision;
+    }
+    sessionFetch(SESSION_ACTIVE_URL, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (res.ok) {
+          if (data && data.state) { sessionState = data.state; }
+          adoptGlobalSession(id);
+          return;
+        }
+        if (res.status === 409) {
+          var msg = (data && data.message) || "Ya hay otra sesión activa en otra ventana.";
+          log("Aviso: la activación fue rechazada por el gate de sesión: " + msg);
+          addErrorBubble(msg);
+          syncSessionSelector(); // revierte el selector al estado conocido
+          return;
+        }
+        var msg2 = (data && data.message) || ("HTTP " + res.status);
+        log("Aviso: no se pudo activar la sesión global (" + msg2 + ").");
+        syncSessionSelector();
+      });
+    }).catch(function (err) {
+      log("Aviso: error de red al activar la sesión global (" + err.message + ").");
+      syncSessionSelector();
+    });
+  }
+
+  // Canal SSE de sesión global, independiente del canal /event de OpenCode.
+  // Guard anti-duplicado: si ya se abrió (o está en curso), no se crea otro.
+  function connectSessionEvents() {
+    if (sessionEventsStarted) { return; }
+    sessionEventsStarted = true;
+    openSessionEvents();
+  }
+
+  function openSessionEvents() {
+    if (sessionReconnectTimer) {
+      clearTimeout(sessionReconnectTimer);
+      sessionReconnectTimer = null;
+    }
+    var url = SESSION_EVENTS_URL;
+    try {
+      // EventSource no permite headers custom: el token va en la query string
+      // (aceptado por _authorized() del backend). Riesgo documentado: puede
+      // quedar registrado en logs del proxy/servidor.
+      if (window.JarvisAuth && typeof window.JarvisAuth.token === "function") {
+        var token = window.JarvisAuth.token();
+        if (token) { url += "?token=" + encodeURIComponent(token); }
+      }
+    } catch (e) { /* sin token: el canal fallará con 401 y reintentará */ }
+    var es = new EventSource(url, { withCredentials: true });
+    sessionEs = es;
+    es.addEventListener("open", function () {
+      sessionReconnectAttempts = 0;
+      sessionEventsWarned = false;
+      log("Canal de sesión global conectado.");
+    });
+    es.addEventListener("session.active.changed", function (evt) {
+      var state = null;
+      try {
+        var payload = JSON.parse(evt.data || "{}");
+        state = payload && payload.state ? payload.state : null;
+      } catch (e) { return; } // payload ilegible: se ignora este evento
+      applyGlobalSessionState(state);
+    });
+    es.onerror = function () {
+      // Se toma el control del reintento: se cierra este EventSource y se
+      // reconecta con backoff acotado (evita el bucle nativo tras 401).
+      if (sessionEs === es) {
+        es.close();
+        sessionEs = null;
+      }
+      scheduleSessionReconnect();
+    };
+  }
+
+  function scheduleSessionReconnect() {
+    if (sessionReconnectTimer) { return; }
+    var delay = Math.min(
+      SESSION_RECONNECT_MAX_MS,
+      SESSION_RECONNECT_MIN_MS * Math.pow(2, sessionReconnectAttempts)
+    );
+    sessionReconnectAttempts++;
+    if (!sessionEventsWarned) {
+      sessionEventsWarned = true;
+      log("Aviso: canal de sesión global caído; se reconectará.");
+    }
+    sessionReconnectTimer = setTimeout(function () {
+      sessionReconnectTimer = null;
+      openSessionEvents();
+    }, delay);
   }
 
   /* --------------------------------------------------------- eventos SSE */
@@ -2023,7 +2441,7 @@
 
   function resyncLastAssistant() {
     if (!sessionId) return;
-    fetch(getBase() + "/session/" + sessionId + "/message")
+    opencodeFetch("/session/" + sessionId + "/message")
       .then(function (res) {
         if (!res.ok) { throw new Error("HTTP " + res.status); }
         return res.json();
@@ -2247,7 +2665,10 @@
     if (railStop) { railStop.addEventListener("click", abortCurrent); }
     if (selSession) {
       selSession.addEventListener("change", function () {
-        switchSession(selSession.value);
+        // Tarea 4: el selector pasa por el gate de sesión global
+        // (PUT /api/session/active con expected_revision). Ante 409 se
+        // notifica y se revierte el selector sin volver a leer estado.
+        activateGlobalSession(selSession.value);
       });
     }
 
@@ -2367,36 +2788,18 @@
     bindRailResize();
     initContextRing();
     renderServerPid();
-    // Fase 4: restaurar la sesión más reciente si el servidor ya tiene alguna;
-    // si no hay sesiones (o el fetch falla), se crea una nueva como antes.
-    fetch(getBase() + "/session")
-      .then(function (res) {
-        if (!res.ok) { throw new Error("HTTP " + res.status); }
-        return res.json();
-      })
-      .then(function (sessions) {
-        var list = (sessions || []).filter(function (s) { return s && s.id; });
-        if (!list.length) {
-          createSession();
-          return;
-        }
-        // Más reciente primero: time.updated con fallback a time.created;
-        // sin fecha utilizable, se conserva el orden y se usa el primero.
-        list.sort(function (a, b) {
-          var ta = (a.time && (a.time.updated || a.time.created)) || "";
-          var tb = (b.time && (b.time.updated || b.time.created)) || "";
-          if (ta === tb) return 0;
-          return ta < tb ? 1 : -1;
-        });
-        switchSession(list[0].id); // restaura chat e historial vía loadHistory
-        startUptime(); // cronómetro en #session-uptime (igual que al crear sesión)
-        loadSessions(); // repoblar el selector #session-list con la sesión activa
-      })
-      .catch(function (err) {
-        log("Aviso: no se pudieron listar sesiones (" + err.message + "); se crea una nueva.");
-        createSession();
+    // Tarea 4: se lee la sesión global activa (GET /api/session/state) sin
+    // auto-creación. Si hay sesión vigente se adopta; si no, clearActiveSession
+    // pinta el banner con la acción explícita NUEVA SESIÓN. El selector se
+    // repuebla después para reflejar la sesión global.
+    loadSessionState()
+      .then(function () { return loadSessions(); })
+      .then(function () { syncSessionSelector(); })
+      .catch(function () {
+        // loadSessionState ya registró el aviso y dejó la UI coherente.
       });
     connectEvents();
+    connectSessionEvents(); // Tarea 4: canal SSE de sesión global (independiente del canal /event)
     loadWeather(); // el HTML muestra el panel de clima "actualizando…"
     if (weatherTimer) { clearInterval(weatherTimer); }
     weatherTimer = setInterval(loadWeather, WEATHER_INTERVAL_MS);

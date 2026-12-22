@@ -1,0 +1,56 @@
+﻿# ==========================================
+# JARVIS PRO - GRAPHIFY IGNORE
+# ==========================================
+
+# Entornos Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Dependencias externas
+node_modules/
+ComfyUI/
+
+# Compilaciones y distribuciones
+build/
+build_v2/
+dist/
+dist_v2/
+
+# Logs y archivos temporales
+logs/
+*.log
+*.tmp
+*.bak
+
+# Resultados generados por Graphify
+graphify-out/
+
+# Modelos y archivos binarios
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.exe
+*.dll
+*.pyd
+*.pyc
+*.pyo
+
+# Secretos y credenciales
+.env
+.env.local
+.env.development
+.env.production
+.env.*.local
+secrets/
+*.pem
+*.key
+*.pfx
+*.p12
+

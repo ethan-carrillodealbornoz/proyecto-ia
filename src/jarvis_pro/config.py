@@ -114,6 +114,10 @@ DATA_DIR: Path = Path(
 #: :mod:`jarvis_pro.ai_console.calendar_store` (T1a).
 CALENDAR_PATH: Path = DATA_DIR / "calendar.json"
 
+#: Sesión activa global de la Consola IA (JSON, UTF-8). Lo gestiona
+#: :mod:`jarvis_pro.ai_console.session_store` (Tarea 3).
+ACTIVE_SESSION_PATH: Path = DATA_DIR / "active_session.json"
+
 # ---------------------------------------------------------------------------
 # Gemini (apartado 4 del plan 2026-12-15: vista "Gemini" en la consola)
 # ---------------------------------------------------------------------------

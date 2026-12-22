@@ -1,7 +1,7 @@
 # REPO_MAP — proyecto-ia (JarvisPro)
 
 > Mapa estructural para no re-analizar el repo en cada sesión.
-> Última actualización: 2026-12-17 (sesión dic-2026-b). Las descripciones marcadas con (?) son hipótesis pendientes de verificación.
+> Última actualización: 2026-12-20 (sesión dic-2026-c). Las descripciones marcadas con (?) son hipótesis pendientes de verificación.
 
 ## Estructura
 
@@ -42,7 +42,9 @@ proyecto-ia/
         └── ai_console/          # Consola de IA (app web local)
             ├── __init__.py
             ├── opencode_server.py   # Servidor backend de la consola (?)
-            ├── console_window.py    # Ventana/lanche de la consola (?)
+            ├── console_window.py    # Ventana/lanche de la consola + proxy inverso /opencode/* + endpoints /api/session/* (verificado)
+            ├── session_store.py     # Store persistente de la sesión global (escritura atómica + cuarentena)
+            ├── session_manager.py   # Manager de la sesión global (bus SSE, control optimista)
             ├── calendar_store.py    # Persistencia del calendario (?)
             ├── gemini_bridge.py     # Puente con la API/CLI de Gemini (?)
             └── web/                 # Frontend servido por la consola
@@ -65,3 +67,13 @@ proyecto-ia/
 - src/jarvis_pro/ai_console/web/js/vision.js (fix pestaña VISIÓN + pollers imágenes ComfyUI + token en URL de imagen)
 - .env (NUEVO, no versionado: JARVIS_CONSOLE_HOST=0.0.0.0, PORT=8765, TOKEN)
 - PROGRESO.md (seguimiento de la iteración)
+
+## Archivos modificados — sesión 2026-12-20
+
+- src/jarvis_pro/ai_console/console_window.py (proxy inverso /opencode/*, cookie jarvis_session, endpoints /api/session/*, gate de prompts 409)
+- src/jarvis_pro/ai_console/session_store.py (NUEVO: store persistente de la sesión global)
+- src/jarvis_pro/ai_console/session_manager.py (NUEVO: manager de sesión global con bus SSE)
+- src/jarvis_pro/ai_console/web/js/app.js (same-origin vía proxy, sincronización de sesión, anti-stale por generación, reconexión SSE con backoff)
+- src/jarvis_pro/ai_console/web/index.html (CSP endurecida: connect-src 'self')
+- src/jarvis_pro/config.py (ACTIVE_SESSION_PATH, autogeneración de CONSOLE_TOKEN)
+- CHANGELOG.md / PROGRESO.md / README.md / docs/01-arquitectura.md / REPO_MAP.md (documentación del acceso remoto T1–T4)

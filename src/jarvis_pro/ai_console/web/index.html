@@ -3,10 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' __OPENCODE_BASE__ https://api.open-meteo.com https://nominatim.openstreetmap.org https://router.project-osrm.org">
-  <!-- URL base del servidor OpenCode: la sustituye console_window.py al
-       preparar la copia temporal de web/ (placeholder __OPENCODE_BASE__). -->
-  <meta name="opencode-base" content="__OPENCODE_BASE__">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com; connect-src 'self' https://api.open-meteo.com https://nominatim.openstreetmap.org https://router.project-osrm.org">
   <!-- PID del proceso OpenCode (OpenCodeServer.pid): lo sustituye
        console_window.py al preparar la copia temporal (placeholder
        __SERVER_PID__). app.js lo muestra en #session-pid. -->

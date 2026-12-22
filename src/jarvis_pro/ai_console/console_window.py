@@ -2,8 +2,9 @@
 
 Fase 3: la consola deja de ser una terminal xterm/ConPTY y pasa a ser un
 chat de burbujas servido por el frontend web (``web/index.html`` +
-``web/js/app.js``), que habla directamente con la API HTTP/SSE de
-``opencode serve`` (:mod:`.opencode_server`).
+``web/js/app.js``), que habla con la API HTTP/SSE de ``opencode serve``
+(:mod:`.opencode_server`) a través del proxy same-origin ``/opencode/*``
+del servidor HTTP local.
 
 Flujo de arranque:
 
@@ -12,18 +13,23 @@ Flujo de arranque:
    ``AIConsoleError`` (con la cola de stderr del servidor) y
    ``ui/window.py`` decide el fallback clásico.
 2. Se copia ``web/`` a un directorio temporal, sustituyendo en ``index.html``
-   los placeholders ``__OPENCODE_BASE__`` (URL real del servidor),
-   ``__SERVER_PID__`` (PID del proceso OpenCode) y ``__CONTEXT_LIMIT__``
-   (ventana de contexto del orquestador según ``config.py``).
-   La CSP de la copia permite ``connect-src 'self'
-   http://127.0.0.1:{puerto} https://api.open-meteo.com``.
+   los placeholders ``__SERVER_PID__`` (PID del proceso OpenCode) y
+   ``__CONTEXT_LIMIT__`` (ventana de contexto del orquestador según
+   ``config.py``). La CSP de la copia permite ``connect-src 'self'`` (las
+   llamadas a OpenCode pasan por el proxy same-origin ``/opencode/*``) más
+   los dominios externos que usa el frontend (Open-Meteo, Nominatim, OSRM).
 3. La copia se sirve desde ``http://127.0.0.1:{puerto_web}`` con un servidor
    HTTP local efímero y la ventana se carga con esa URL. Servir por HTTP (y
    no ``file://``) evita el ``Origin: null`` que WebView2 genera con
    ficheros locales: ese origen dispara la preflight Private Network Access
    que ``opencode serve`` no responde (sin
    ``Access-Control-Allow-Private-Network``), lo que rompía ``POST
-   /session`` ("Failed to fetch") y el EventSource.
+   /session`` ("Failed to fetch") y el EventSource. El frontend habla con la
+   API de OpenCode a través de este mismo servidor: las peticiones
+   ``/opencode/*`` se reenvían (proxy inverso) al ``opencode serve``
+   embebido, con una cookie de sesión opaca (``jarvis_session``) emitida al
+   cargar la página para autentificar el EventSource de SSE, que no puede
+   adjuntar headers.
 4. Al cerrar la ventana se para el servidor, se para el HTTP local y se
    borra la copia temporal.
 
@@ -38,8 +44,10 @@ resto del frontend no llama a ninguna API de Python.
 from __future__ import annotations
 
 import functools
+import http.client
 import json
 import logging
+import re
 import secrets
 import shutil
 import socket
@@ -52,7 +60,7 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
-from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import parse_qsl, parse_qs, quote_plus, unquote, urlparse
 
 from ..config import (AI_CONSOLE_SIZE, COMFYUI_DIR, CONSOLE_HOST,
                       CONSOLE_PORT, CONSOLE_TOKEN, CYBER_SECURITY_MODE,
@@ -63,12 +71,10 @@ from ..vision_orchestrator import (SERVICE_COMFYUI, SERVICE_RAPIDO,
                                    SERVICE_VISION, VisionOrchestrator)
 from . import calendar_store
 from . import gemini_bridge
+from . import session_manager
 from .opencode_server import OpenCodeServer, OpenCodeServerError
 
 _LOG = logging.getLogger(__name__)
-
-#: Placeholder de ``index.html`` que se sustituye por la URL del servidor.
-_BASE_PLACEHOLDER = "__OPENCODE_BASE__"
 
 #: Placeholder de la meta ``server-pid``: PID real del proceso OpenCode.
 _PID_PLACEHOLDER = "__SERVER_PID__"
@@ -95,6 +101,57 @@ _LOOPBACK_ADDRS = frozenset({"127.0.0.1", "::1"})
 #: VRAM al activar visión/imagen) y los dos modelos de visión/imagen.
 _VISION_SERVICE_IDS = frozenset((SERVICE_RAPIDO, SERVICE_VISION,
                                  SERVICE_COMFYUI))
+
+#: Prefijo del proxy inverso hacia ``opencode serve``. Las peticiones a
+#: ``/opencode/*`` se reenvían al upstream conservando el resto de la ruta
+#: (``/opencode/session`` -> ``/session``).
+_OPENCODE_PREFIX = "/opencode"
+
+#: Expresión de las rutas del proxy que crean/envían prompts a una sesión de
+#: OpenCode (``/session/<id>/prompt`` y ``/session/<id>/prompt_async``). Se
+#: usan en el gate de sesión activa global (ver ``_session_gate_denied``).
+_SESSION_PROMPT_RE = re.compile(r"^/session/([^/]+)/prompt(?:_async)?$")
+
+#: Nombre de la cookie de sesión opaca que el proxy emite al autenticar al
+#: cliente remoto, para que EventSource (SSE) y los ``fetch`` del frontend
+#: sin cabecera ``X-Jarvis-Token`` queden autorizados.
+_SESSION_COOKIE = "jarvis_session"
+
+#: Caducidad (en segundos) de cada sesión opaca emitida por el proxy: 12
+#: horas, para no obligar a re-autenticar durante una sesión de trabajo.
+_SESSION_TTL_S = 12 * 3600
+
+#: Cabeceras de salto (hop-by-hop) que no se reenvían entre cliente y
+#: upstream ni del upstream al cliente: son por conexión y las gestiona
+#: ``http.client`` / ``http.server`` por separado.
+_HOP_HEADERS = frozenset(("connection", "keep-alive", "proxy-authenticate",
+                          "proxy-authentication-info", "proxy-authorization",
+                          "te", "trailer", "trailers", "transfer-encoding",
+                          "upgrade"))
+
+#: Cabeceras de petición que el proxy no reenvía al upstream: además de las
+#: de salto y ``host`` (``http.client`` fija el ``Host`` correcto), las
+#: credenciales de la consola (cookie de sesión y token) son de dominio
+#: propio y no deben llegar a OpenCode.
+_REQUEST_STRIP_HEADERS = _HOP_HEADERS | {"host", "cookie", "x-jarvis-token",
+                                         "authorization"}
+
+#: Cabeceras que se descarta al copiar la respuesta del upstream al cliente:
+#: las de salto más las identificativas del servidor (``server``, ``date``) y
+#: ``set-cookie`` (las cookies de sesión son de dominio propio, no del
+#: upstream). ``content-length`` y ``content-encoding`` se conservan.
+_RESPONSE_STRIP_HEADERS = _HOP_HEADERS | {"server", "date", "set-cookie"}
+
+#: Cabeceras a descarta además para respuestas SSE: ``content-length`` no es
+#: fiable en un flujo infinito y se envía sin él (el cierre de la conexión
+#: delimita la respuesta bajo HTTP/1.0).
+_SSE_STRIP_HEADERS = _RESPONSE_STRIP_HEADERS | {"content-length"}
+
+#: Mensaje 503 cuando el proxy no encuentra el servidor OpenCode vivo.
+_PROXY_UNAVAILABLE_MSG = "El servidor OpenCode no está disponible."
+
+#: Mensaje 502 cuando hay servidor pero falla la conexión/reenvío.
+_PROXY_BAD_GATEWAY_MSG = "No se pudo conectar con el servidor OpenCode."
 
 #: Estado compartido de los trabajos de visión/imagen lanzados en segundo
 #: plano (``POST /api/vision/analyze`` y ``POST /api/vision/generate``). El
@@ -310,15 +367,14 @@ def _run_webview_loop() -> None:
         signal.signal = _orig_signal
 
 
-def _make_temp_frontend(base_url: str, server_pid: int = 0) -> Path:
+def _make_temp_frontend(server_pid: int = 0) -> Path:
     """Copia ``web/`` a un directorio temporal con los placeholders sustituidos.
 
-    Reemplaza ``__OPENCODE_BASE__`` (URL del servidor), ``__SERVER_PID__``
-    (PID real del proceso OpenCode) y ``__CONTEXT_LIMIT__`` (ventana de
-    contexto del orquestador según ``config.py``) en ``index.html``. Los
-    placeholders que no se puedan resolver (p. ej. PID desconocido) se
-    dejan intactos: ``app.js`` los detecta y aplica su fallback. Devuelve
-    la ruta a la copia.
+    Reemplaza ``__SERVER_PID__`` (PID real del proceso OpenCode) y
+    ``__CONTEXT_LIMIT__`` (ventana de contexto del orquestador según
+    ``config.py``) en ``index.html``. Los placeholders que no se puedan
+    resolver (p. ej. PID desconocido) se dejan intactos: ``app.js`` los
+    detecta y aplica su fallback. Devuelve la ruta a la copia.
     """
     temp_root = Path(tempfile.mkdtemp(prefix="jarvis_ai_console_"))
     web_copy = temp_root / "web"
@@ -326,7 +382,6 @@ def _make_temp_frontend(base_url: str, server_pid: int = 0) -> Path:
 
     index_copy = web_copy / "index.html"
     text = index_copy.read_text(encoding="utf-8")
-    text = text.replace(_BASE_PLACEHOLDER, base_url)
     if server_pid > 0:
         text = text.replace(_PID_PLACEHOLDER, str(server_pid))
     context_limit = _context_limit()
@@ -334,6 +389,50 @@ def _make_temp_frontend(base_url: str, server_pid: int = 0) -> Path:
         text = text.replace(_CONTEXT_PLACEHOLDER, str(context_limit))
     index_copy.write_text(text, encoding="utf-8")
     return temp_root
+
+
+class _SessionStore:
+    """Almacén en memoria de las sesiones opacas emitidas por el proxy.
+
+    Cada sesión es un token aleatorio con fecha de expiración (``monotonic``)
+    ``ttl_s`` segundos tras su emisión. No hay revocación explícita: las
+    sesiones caducan solas. Todo el acceso se protege con un lock porque el
+    servidor es ``ThreadingHTTPServer`` y las peticiones llegan de hilos
+    distintos.
+    """
+
+    def __init__(self, ttl_s: int = _SESSION_TTL_S) -> None:
+        self._ttl_s = ttl_s
+        self._lock = threading.Lock()
+        self._sessions: dict[str, float] = {}
+
+    def issue(self) -> str:
+        """Emite un token nuevo, limpia los expirados y lo devuelve."""
+        token = secrets.token_urlsafe(32)
+        with self._lock:
+            self._sessions[token] = time.monotonic() + self._ttl_s
+            self._purge_expired()
+        return token
+
+    def is_valid(self, token: str | None) -> bool:
+        """``True`` si ``token`` está en el almacén y no ha expirado."""
+        if not token:
+            return False
+        with self._lock:
+            exp = self._sessions.get(token)
+            if exp is None:
+                return False
+            if time.monotonic() >= exp:
+                del self._sessions[token]
+                return False
+            return True
+
+    def _purge_expired(self) -> None:
+        """Elimina las sesiones caducadas. Exige tener el lock tomado."""
+        now = time.monotonic()
+        expired = [tok for tok, exp in self._sessions.items() if exp <= now]
+        for tok in expired:
+            del self._sessions[tok]
 
 
 class _QuietHTTPRequestHandler(SimpleHTTPRequestHandler):
@@ -403,6 +502,25 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
     El estado de los dos jobs se expone en el campo ``jobs`` de
     ``GET /api/vision/status``.
 
+    Sesión activa global (gestor centralizado):
+
+    - ``GET  /api/session/state`` → ``{"ok": true, "state": {...}}`` con el
+      estado global vigente (``session_id``, ``revision``, ``updated_at``) o
+      ``state: null`` si aún no hay sesión creada.
+    - ``POST /api/session/new`` → crea la sesión global de forma idempotente
+      (si ya existe, devuelve la existente sin cambiar su revisión).
+    - ``PUT  /api/session/active`` (cuerpo ``{"session_id",
+      "expected_revision"}``) → activa la sesión indicada; responde 409
+      ``session_conflict`` (con el estado actual en ``state``) si el id no
+      coincide o la revisión esperada está obsoleta.
+    - ``GET  /api/session/events`` → SSE que emite
+      ``session.active.changed`` en cada cambio y ``heartbeat`` periódico.
+
+    Además, el proxy ``/opencode/*`` rechaza con 409 los verbos con cuerpo
+    sobre ``/session/<id>/prompt`` o ``/session/<id>/prompt_async`` cuando
+    ``<id>`` no coincide con la sesión activa global (ver
+    :meth:`_session_gate_denied`).
+
     Control de acceso (acceso móvil/Tailscale): las peticiones cuyo origen
     (``self.client_address``) no sea loopback deben presentar el token de
     acceso —header ``X-Jarvis-Token`` o query ``?token=``—; si falta o no
@@ -464,6 +582,18 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
             self.server._calendar_store = store
         return store
 
+    @property
+    def _session_manager(self):
+        """Gestor de la sesión activa global ligado al servidor.
+
+        El handler HTTP se instancia por petición (``ThreadingHTTPServer``),
+        de modo que el estado compartido no puede vivir en el handler: se
+        delega en el singleton de módulo
+        (:func:`~jarvis_pro.ai_console.session_manager.get_default_manager`),
+        que serializa el acceso al JSON con su propio lock.
+        """
+        return session_manager.get_default_manager()
+
     def _send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -493,27 +623,49 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         except ValueError:
             return 0
 
+    def _reject_chunked(self) -> bool:
+        """``True`` si la petición trae ``Transfer-Encoding: chunked``.
+
+        Este servidor no puede delimitar un cuerpo ``chunked`` sin desincronizar
+        el ``keep-alive`` (todo el código asume ``Content-Length``), así que se
+        responde 411 explícito antes de leer nada.
+        """
+        encoding = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in encoding:
+            self._send_error(
+                411, "Transfer-Encoding: chunked no admitido; use "
+                     "Content-Length.")
+            return True
+        return False
+
     def _authorized(self) -> bool:
         """``True`` si la petición puede continuar sin más comprobaciones.
 
         Loopback queda exento (la propia ventana pywebview). Para el resto de
-        orígenes se exige el token de acceso del servidor
-        (``self.server._token``, inyectado por :class:`_FrontendServer`),
-        presentado en el header ``X-Jarvis-Token`` o en la query ``?token=``.
+        orígenes se admite cualquiera de las siguientes:
+
+        - una cookie de sesión opaca (``jarvis_session``) válida emitida por
+          el proxy (:meth:`_proxy`), que autoriza peticiones como
+          ``EventSource`` que no pueden llevar cabecera ``X-Jarvis-Token``;
+        - el token de acceso del servidor (``self.server._token``, inyectado
+          por :class:`_FrontendServer`) en el header ``X-Jarvis-Token`` o en
+          la query ``?token=``.
+
         Fail-closed: si el servidor no tiene token configurado, toda petición
-        remota se deniega. La comparación es en tiempo constante
+        remota sin cookie se deniega. La comparación es en tiempo constante
         (:func:`secrets.compare_digest`).
         """
         client = self.client_address[0] if self.client_address else ""
         if _is_loopback(client):
+            return True
+        if self._sessions.is_valid(self._cookie_value()):
             return True
         expected = getattr(self.server, "_token", None)
         if not expected:
             return False
         candidate = self.headers.get("X-Jarvis-Token")
         if not candidate:
-            values = parse_qs(urlparse(self.path).query).get("token")
-            candidate = values[0] if values else None
+            candidate = self._query_token(urlparse(self.path))
         if not candidate:
             return False
         return secrets.compare_digest(str(candidate), str(expected))
@@ -523,11 +675,245 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         self._send_error(
             401, "No autorizado: falta el token de acceso de la consola.")
 
+    # ------------------------------------------------------ proxy /opencode
+
+    @property
+    def _sessions(self) -> _SessionStore:
+        """Almacén de sesiones opacas del servidor.
+
+        :class:`_FrontendServer` lo crea de forma eagerly en ``__init__``
+        (``self._httpd._session_store = _SessionStore()``), así que la ruta
+        normal es acceso directo sin carrera. El fallback solo cubre la
+        instanciación del handler fuera de ``_FrontendServer`` (p. ej. tests).
+        """
+        store = getattr(self.server, "_session_store", None)
+        if store is None:
+            store = _SessionStore()
+            self.server._session_store = store
+        return store
+
+    @staticmethod
+    def _is_opencode_path(path: str) -> bool:
+        """``True`` si ``path`` pertenece al proxy inverso de OpenCode."""
+        return (path == _OPENCODE_PREFIX
+                or path.startswith(_OPENCODE_PREFIX + "/"))
+
+    def _cookie_value(self) -> str | None:
+        """Valor de la cookie ``jarvis_session``, si la petición la trae."""
+        header = self.headers.get("Cookie")
+        if not header:
+            return None
+        for part in header.split(";"):
+            name, _, value = part.partition("=")
+            if name.strip() == _SESSION_COOKIE:
+                return value.strip()
+        return None
+
+    def _session_cookie_header(self, token: str) -> str:
+        """Cookie ``Set-Cookie`` con la sesión opaca emitida por el proxy.
+
+        Sin ``Secure``: la consola se sirve por HTTP en loopback/Tailscale.
+        """
+        return (f"{_SESSION_COOKIE}={token}; Path=/; HttpOnly; "
+                f"SameSite=Strict; Max-Age={_SESSION_TTL_S}")
+
+    def _query_token(self, parsed) -> str | None:
+        """Token de acceso presentado en la query (``?token=...``)."""
+        for key, value in parse_qsl(parsed.query):
+            if key == "token":
+                return value
+        return None
+
+    def _valid_console_token(self, candidate: str | None) -> bool:
+        """``True`` si ``candidate`` coincide con el token del servidor."""
+        expected = getattr(self.server, "_token", None)
+        if not expected or not candidate:
+            return False
+        return secrets.compare_digest(str(candidate), str(expected))
+
+    def _redirect_with_session(self, parsed, location: str) -> None:
+        """Emite una sesión opaca y responde 302 a ``location`` sin query.
+
+        La cookie ``jarvis_session`` queda asociada al token recién emitido
+        en :class:`_SessionStore`, de modo que las peticiones siguientes
+        (EventSource, fetch) van autorizadas por cookie sin repetir el token
+        de acceso en la URL.
+        """
+        session = self._sessions.issue()
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header("Set-Cookie", self._session_cookie_header(session))
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _session_gate_denied(self, parsed, method: str) -> bool:
+        """Gate de sesión activa global para los prompts del proxy de OpenCode.
+
+        Bloquea (409) los verbos con cuerpo POST/PUT/PATCH/DELETE sobre
+        ``/session/<id>/prompt`` o ``/session/<id>/prompt_async`` cuando
+        ``<id>`` no coincide con la sesión activa global. Devuelve ``True``
+        si la petición fue rechazada y no debe reenviarse al upstream.
+
+        Falla abierta si el estado no puede leerse o aún no hay sesión
+        creada: el gate es una conveniencia de UI, no un control de acceso.
+        """
+        if method not in ("POST", "PUT", "PATCH", "DELETE"):
+            return False
+        match = _SESSION_PROMPT_RE.match(parsed.path[len(_OPENCODE_PREFIX):])
+        if match is None:
+            return False
+        requested_id = unquote(match.group(1))
+        try:
+            state = self._session_manager.get_state()
+        except Exception:
+            _LOG.exception("No se pudo leer la sesión global; gate abierto.")
+            return False
+        if state is None or state.get("session_id") == requested_id:
+            return False
+        # Rechazo: consumir el cuerpo (si lo hay) y responder 409 con el
+        # estado actual para que el frontend pueda reconciliarse.
+        if self._body_length() > 0:
+            self.rfile.read(self._body_length())
+        self._send_json(409, {
+            "ok": False,
+            "error": "session_conflict",
+            "message": ("La sesión solicitada no es la sesión activa global; "
+                        f"se esperaba {state.get('session_id')!r}."),
+            "state": state,
+        })
+        return True
+
+    def _proxy(self, parsed, method: str = "") -> None:
+        """Rutea la petición al proxy inverso de ``opencode serve``.
+
+        ``method`` es el verbo HTTP (GET/POST/PUT/PATCH/DELETE/HEAD); vacío
+        se usa ``self.command``. Desde loopback se reenvía directamente (la
+        propia ventana pywebview). Desde un origen remoto: cookie de sesión
+        válida → reenvío directo; token de acceso válido en un GET con query
+        → se emite la cookie y se responde 302 a la misma ruta sin query (el
+        token no queda en el historial y las peticiones siguientes, como
+        ``EventSource``, van autorizadas por cookie); token válido en el
+        resto de casos → reenvío directo; sin token → 401.
+
+        El control de acceso se resuelve primero (auth primero, consumir
+        body después) y solo después se aplica el gate de sesión activa
+        global: un prompt dirigido a una sesión que no es la activa se
+        rechaza con 409 ``session_conflict`` (ver
+        :meth:`_session_gate_denied`), antes de reenviar el cuerpo al
+        upstream.
+        """
+        method = method or self.command
+        client = self.client_address[0] if self.client_address else ""
+        if _is_loopback(client) or self._sessions.is_valid(self._cookie_value()):
+            authenticated = True
+        else:
+            token = self._query_token(parsed) or self.headers.get("X-Jarvis-Token")
+            if self._valid_console_token(token) and method == "GET" and parsed.query:
+                self._redirect_with_session(parsed, parsed.path)
+                return
+            authenticated = self._valid_console_token(token)
+        if not authenticated:
+            self._deny_unauthorized()
+            return
+        if self._session_gate_denied(parsed, method):
+            return
+        self._relay(parsed)
+
+    def _relay(self, parsed) -> None:
+        """Reenvía la petición al upstream y copia la respuesta al cliente.
+
+        Se conserva la query; el cuerpo se reenvía en los métodos con
+        cuerpo (POST/PUT/PATCH/DELETE). Las cabeceras de salto, ``host``
+        y las credenciales de la consola (``cookie``, ``x-jarvis-token``,
+        ``authorization``) se descartan
+        (:data:`_REQUEST_STRIP_HEADERS`; ``http.client`` fija el ``Host``
+        correcto hacia el upstream). Sin servidor vivo → 503; fallo de
+        conexión o reenvío → 502.
+        """
+        upstream = getattr(self.server, "_opencode", None)
+        if upstream is None or not upstream.is_alive():
+            self._send_error(503, _PROXY_UNAVAILABLE_MSG)
+            return
+        base = urlparse(upstream.base_url)
+        target = parsed.path[len(_OPENCODE_PREFIX):] or "/"
+        if parsed.query:
+            target += "?" + parsed.query
+        body = None
+        if self.command in ("POST", "PUT", "PATCH", "DELETE"):
+            length = self._body_length()
+            if length > 0:
+                body = self.rfile.read(length)
+        headers = {key: value for key, value in self.headers.items()
+                   if key.lower() not in _REQUEST_STRIP_HEADERS}
+        conn = http.client.HTTPConnection(base.hostname or "127.0.0.1",
+                                          base.port or 80, timeout=None)
+        try:
+            conn.request(self.command, target, body=body, headers=headers)
+            resp = conn.getresponse()
+        except (http.client.HTTPException, OSError):
+            _LOG.exception("Error al conectar con opencode serve (proxy)")
+            conn.close()
+            self._send_error(502, _PROXY_BAD_GATEWAY_MSG)
+            return
+        self._send_upstream_response(resp, conn)
+
+    def _send_upstream_response(self, resp, conn) -> None:
+        """Copia la respuesta del upstream al cliente y cierra todo.
+
+        Las respuestas SSE (``text/event-stream``) se copian en trozos con
+        ``read1`` y se envían de inmediato (``content-length`` se descarta:
+        bajo HTTP/1.0 el cierre de la conexión delimita el flujo). El resto
+        se copia íntegro con :func:`shutil.copyfileobj`, conservando
+        ``content-length`` y ``content-encoding``. Un corte del upstream
+        (``http.client.HTTPException``, p. ej. ``IncompleteRead``) se
+        registra a nivel debug sin traceback. Siempre se cierran
+        ``resp`` y ``conn``.
+        """
+        try:
+            content_type = resp.getheader("Content-Type", "")
+            strip = (_SSE_STRIP_HEADERS if "text/event-stream"
+                     in content_type else _RESPONSE_STRIP_HEADERS)
+            self.send_response(resp.status, resp.reason or "")
+            for key, value in resp.getheaders():
+                if key.lower() not in strip:
+                    self.send_header(key, value)
+            self.end_headers()
+            if "text/event-stream" in content_type:
+                while True:
+                    chunk = resp.read1(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            else:
+                shutil.copyfileobj(resp, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except http.client.HTTPException as exc:
+            # opencode serve murió a mitad de la respuesta (típico en SSE:
+            # IncompleteRead): se corta la copia sin traceback.
+            _LOG.debug("Corte de la respuesta del upstream (proxy): %s", exc)
+        finally:
+            resp.close()
+            conn.close()
+
     # ------------------------------------------------------------------- GET
 
     def do_GET(self):  # noqa: N802 (API de http.server)
         parsed = urlparse(self.path)
         path = parsed.path
+        # Proxy inverso de OpenCode: se rutea antes que el resto.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "GET")
+            return
+        # Página principal con ?token= válido desde un origen remoto: se emite
+        # la cookie de sesión y se responde 302 sin query, de modo que el token
+        # no queda en el historial ni en el referer.
+        if (path == "/" or path == "/index.html") and parsed.query:
+            token = self._query_token(parsed)
+            if self._valid_console_token(token):
+                self._redirect_with_session(parsed, path)
+                return
         # Página principal y API: requieren token salvo desde loopback.
         if (path == "/" or path == "/index.html"
                 or path.startswith("/api/")):
@@ -559,6 +945,12 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         if path == "/api/calendar/events":
             self._handle_calendar_list(parse_qs(parsed.query))
             return
+        if path == "/api/session/state":
+            self._handle_session_state()
+            return
+        if path == "/api/session/events":
+            self._handle_session_events()
+            return
         if path.startswith("/api/"):
             self._send_error(404, f"Ruta no encontrada: {path}")
             return
@@ -567,8 +959,14 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
     # ------------------------------------------------------------------ POST
 
     def do_POST(self):  # noqa: N802 (API de http.server)
+        if self._reject_chunked():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
+        # Proxy inverso de OpenCode: se rutea antes que el resto.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "POST")
+            return
         # API POST: token obligatorio salvo desde loopback. Se consume el
         # cuerpo antes de responder para no romper la conexión con el cliente.
         if path.startswith("/api/") and not self._authorized():
@@ -600,6 +998,9 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         if path == "/api/cyber/toggle":
             self._handle_cyber_toggle()
             return
+        if path == "/api/session/new":
+            self._handle_session_new()
+            return
         parts = path.strip("/").split("/")
         if (len(parts) == 4 and parts[0] == "api" and parts[1] == "services"
                 and parts[3] in ("start", "stop")):
@@ -611,14 +1012,23 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         self._send_error(404, f"Ruta no encontrada: {path}")
 
     def do_PUT(self):  # noqa: N802 (API de http.server)
+        if self._reject_chunked():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
+        # Proxy inverso de OpenCode: se rutea antes que el resto.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "PUT")
+            return
         # API PUT: token obligatorio salvo desde loopback. Se consume el
         # cuerpo antes de responder para no romper la conexión con el cliente.
         if path.startswith("/api/") and not self._authorized():
             if self._body_length() > 0:
                 self.rfile.read(self._body_length())
             self._deny_unauthorized()
+            return
+        if path == "/api/session/active":
+            self._handle_session_activate()
             return
         prefix = "/api/calendar/events/"
         if path.startswith(prefix):
@@ -632,8 +1042,14 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         self._send_error(404, f"Ruta no encontrada: {path}")
 
     def do_DELETE(self):  # noqa: N802 (API de http.server)
+        if self._reject_chunked():
+            return
         parsed = urlparse(self.path)
         path = parsed.path
+        # Proxy inverso de OpenCode: se rutea antes que el resto.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "DELETE")
+            return
         # API DELETE: token obligatorio salvo desde loopback. Se consume el
         # cuerpo antes de responder para no romper la conexión con el cliente.
         if path.startswith("/api/") and not self._authorized():
@@ -648,6 +1064,42 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
                 self._handle_calendar_delete(event_id)
                 return
         self._send_error(404, f"Ruta no encontrada: {path}")
+
+    # ------------------------------------------------------------------ PATCH
+
+    def do_PATCH(self):  # noqa: N802 (API de http.server)
+        if self._reject_chunked():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        # Proxy inverso de OpenCode: se rutea antes que el resto.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "PATCH")
+            return
+        # PATCH no reconocido: consumir el cuerpo y responder 404 en JSON.
+        if self._body_length() > 0:
+            self.rfile.read(self._body_length())
+        self._send_error(404, f"Ruta no encontrada: {path}")
+
+    # ------------------------------------------------------------------- HEAD
+
+    def do_HEAD(self):  # noqa: N802 (API de http.server)
+        parsed = urlparse(self.path)
+        path = parsed.path
+        # Proxy inverso de OpenCode: HEAD se reenvía como GET sin cuerpo; la
+        # respuesta del upstream (cabeceras y estado, sin body) se copia tal
+        # cual. Para el resto se conserva el comportamiento estático estándar.
+        if self._is_opencode_path(path):
+            self._proxy(parsed, "HEAD")
+            return
+        super().do_HEAD()
+
+    # ---------------------------------------------------------------- OPTIONS
+
+    def do_OPTIONS(self):  # noqa: N802 (API de http.server)
+        # El frontend y /api y /opencode se sirven en el mismo origen, así que
+        # no hay preflights CORS legítimos; se responde 405 en JSON.
+        self._send_error(405, "Método no permitido.")
 
     # ----------------------------------------------------------- handlers
 
@@ -1198,6 +1650,88 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
             return
         self._send_json(200, {"ok": True})
 
+    # ------------------------------------------------- Sesión activa global
+
+    def _handle_session_state(self) -> None:
+        """``GET /api/session/state`` → estado de la sesión global."""
+        try:
+            state = self._session_manager.get_state()
+        except Exception:
+            _LOG.exception("Error inesperado en GET /api/session/state")
+            self._send_error(500, "Error interno al leer la sesión global.")
+            return
+        self._send_json(200, {"ok": True, "state": state})
+
+    def _handle_session_new(self) -> None:
+        """``POST /api/session/new`` → crea la sesión global (idempotente)."""
+        try:
+            state = self._session_manager.create_session()
+        except session_manager.SessionError as exc:
+            self._send_error(exc.status, str(exc))
+            return
+        except Exception:
+            _LOG.exception("Error inesperado en POST /api/session/new")
+            self._send_error(500, "Error interno al crear la sesión global.")
+            return
+        self._send_json(200, {"ok": True, "state": state})
+
+    def _handle_session_activate(self) -> None:
+        """``PUT /api/session/active`` → activa la sesión indicada.
+
+        Cuerpo ``{"session_id": str, "expected_revision": int}``; 409
+        ``session_conflict`` (con el estado actual en ``state``) si el id no
+        coincide o la revisión esperada está obsoleta.
+        """
+        body = self._read_json_body()
+        if not isinstance(body, dict) or not {
+                "session_id", "expected_revision"} <= set(body):
+            self._send_error(
+                400,
+                'Cuerpo JSON inválido: se espera {"session_id", '
+                '"expected_revision"}.')
+            return
+        try:
+            state = self._session_manager.activate_session(
+                body["session_id"], body["expected_revision"])
+        except session_manager.SessionConflictError as exc:
+            self._send_json(409, {"ok": False, "error": "session_conflict",
+                                  "message": str(exc), "state": exc.state})
+            return
+        except session_manager.SessionError as exc:
+            self._send_error(exc.status, str(exc))
+            return
+        except Exception:
+            _LOG.exception("Error inesperado en PUT /api/session/active")
+            self._send_error(500, "Error interno al activar la sesión global.")
+            return
+        self._send_json(200, {"ok": True, "state": state})
+
+    def _handle_session_events(self) -> None:
+        """``GET /api/session/events`` → SSE de cambios de sesión global.
+
+        Emite ``session.active.changed`` en cada cambio (con el estado
+        completo) y ``heartbeat`` periódico mientras no haya novedades.
+        """
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            for event in self._session_manager.stream_events():
+                payload = json.dumps(event["data"], ensure_ascii=False)
+                self.wfile.write(
+                    f"event: {event['event']}\ndata: {payload}\n\n"
+                    .encode("utf-8"))
+                self.wfile.flush()
+        except OSError:
+            # El cliente cerró la conexión (BrokenPipe/ConnectionReset son
+            # subclases de OSError): desconexión normal de un SSE.
+            _LOG.debug("Cliente SSE de sesión global desconectado.")
+        except Exception:
+            _LOG.exception("Error inesperado en GET /api/session/events")
+
 
 class _FrontendServer:
     """Servidor HTTP efímero que sirve la copia temporal de ``web/``.
@@ -1228,7 +1762,7 @@ class _FrontendServer:
     """
 
     def __init__(self, directory: Path, registry=None, host=None, port=None,
-                 token=None):
+                 token=None, opencode=None):
         """
         :param directory: carpeta a servir (copia de ``web/``).
         :param registry: :class:`~jarvis_pro.service_registry.ServiceRegistry`
@@ -1241,6 +1775,11 @@ class _FrontendServer:
             asignado por el SO).
         :param token: token de acceso para peticiones remotas (móvil/Tailnet);
             ``None`` o vacío → sin token y las peticiones remotas se deniegan.
+        :param opencode: instancia de
+            :class:`~jarvis_pro.ai_console.opencode_server.OpenCodeServer`
+            inyectada para el proxy inverso ``/opencode/*`` (ver
+            :meth:`_ServicesAPIHandler._relay`); ``None`` → el proxy responde
+            503.
         """
         if host is None:
             host = CONSOLE_HOST
@@ -1254,6 +1793,11 @@ class _FrontendServer:
         self._httpd._registry = registry
         # Token de acceso inyectado para _ServicesAPIHandler._authorized().
         self._httpd._token = token or None
+        # Upstream del proxy inverso /opencode/* (ver _ServicesAPIHandler._relay).
+        self._httpd._opencode = opencode
+        # Almacén de sesiones opacas creado eagerly: los handlers solo lo leen
+        # (ver _ServicesAPIHandler._sessions), así no hay carrera lazy.
+        self._httpd._session_store = _SessionStore()
         self._thread = threading.Thread(target=self._httpd.serve_forever,
                                         name="frontend-http", daemon=True)
 
@@ -1443,18 +1987,20 @@ class AIConsoleWindow:
         self._server = server
 
         try:
-            # 2. Copia temporal de web/ con la base URL del servidor, su PID
-            #    real y el límite de contexto del orquestador.
-            self._temp_root = _make_temp_frontend(server.base_url,
-                                                  server_pid=server.pid)
+            # 2. Copia temporal de web/ con su PID real y el límite de
+            #    contexto del orquestador.
+            self._temp_root = _make_temp_frontend(server_pid=server.pid)
 
             # 3. Servir la copia desde http:// (no file://): origen real que
             #    evita el bloqueo PNA de WebView2 (ver _FrontendServer). Se
             #    inyecta el token de acceso para habilitar el acceso remoto
             #    (móvil/Tailscale); sin token, las peticiones no loopback se
-            #    deniegan (ver _ServicesAPIHandler._authorized).
+            #    deniegan (ver _ServicesAPIHandler._authorized). Se inyecta
+            #    además el servidor OpenCode para el proxy /opencode/* (ver
+            #    _ServicesAPIHandler._relay).
             self._frontend = _FrontendServer(
-                self._temp_root / "web", token=_resolve_console_token())
+                self._temp_root / "web", token=_resolve_console_token(),
+                opencode=server)
             self._frontend.start()
             access_url = self._frontend.access_url()
             if access_url:
@@ -1470,9 +2016,9 @@ class AIConsoleWindow:
                 _LOG.exception("No se pudo crear VoiceAPI; la consola abrirá "
                                "sin API de voz.")
 
-            # 5. Ventana sobre el servidor local (la CSP autoriza el origen
-            #    real del servidor y Open-Meteo; los puertos difieren, así que
-            #    sigue siendo cross-origin y la CSP no cambia).
+            # 5. Ventana sobre el servidor local: la CSP ya no necesita el
+            #    origen del servidor OpenCode porque las llamadas pasan por
+            #    el proxy same-origin /opencode/* (connect-src 'self' basta).
             window_kwargs = {
                 "url": self._frontend.base_url + "/index.html",
                 "width": AI_CONSOLE_SIZE[0],

@@ -1,0 +1,196 @@
+{
+  "build_exe.ps1": {
+    "mtime": 1796765989.836964,
+    "seen": 1797887532.049491,
+    "ast_hash": "f865ce1caa0bb42b14b2f5715153eefc",
+    "semantic_hash": "f865ce1caa0bb42b14b2f5715153eefc"
+  },
+  "src/jarvis_pro/__init__.py": {
+    "mtime": 1796732702.2624116,
+    "seen": 1797887532.049709,
+    "ast_hash": "deb1aad1f4c7b7be12acae7285e8a3c3",
+    "semantic_hash": "deb1aad1f4c7b7be12acae7285e8a3c3"
+  },
+  "src/jarvis_pro/ai_console/__init__.py": {
+    "mtime": 1797010104.7744322,
+    "seen": 1797887532.049808,
+    "ast_hash": "0c13d1ffdb87aa8d5b3addb0ca8c95cb",
+    "semantic_hash": "0c13d1ffdb87aa8d5b3addb0ca8c95cb"
+  },
+  "src/jarvis_pro/ai_console/calendar_store.py": {
+    "mtime": 1797484964.6733668,
+    "seen": 1797887532.0498908,
+    "ast_hash": "bfc023ce6270ad19f2b2416ef24c6f43",
+    "semantic_hash": "bfc023ce6270ad19f2b2416ef24c6f43"
+  },
+  "src/jarvis_pro/ai_console/console_window.py": {
+    "mtime": 1797705921.9949715,
+    "seen": 1797887532.0500197,
+    "ast_hash": "39bcc08201b2e9d531fd0ee12bf2bb35",
+    "semantic_hash": "39bcc08201b2e9d531fd0ee12bf2bb35"
+  },
+  "src/jarvis_pro/ai_console/gemini_bridge.py": {
+    "mtime": 1797476860.1936147,
+    "seen": 1797887532.0501466,
+    "ast_hash": "74effc165301ae2c8ee864192fd305f2",
+    "semantic_hash": "74effc165301ae2c8ee864192fd305f2"
+  },
+  "src/jarvis_pro/ai_console/opencode_server.py": {
+    "mtime": 1797010141.3135836,
+    "seen": 1797887532.050315,
+    "ast_hash": "b5c19ebaf2c8484e590c6d24e02c9f32",
+    "semantic_hash": "b5c19ebaf2c8484e590c6d24e02c9f32"
+  },
+  "src/jarvis_pro/ai_console/session_manager.py": {
+    "mtime": 1797698079.1068902,
+    "seen": 1797887532.050437,
+    "ast_hash": "ec4db64b667fd7a492e4c2b8662a5312",
+    "semantic_hash": "ec4db64b667fd7a492e4c2b8662a5312"
+  },
+  "src/jarvis_pro/ai_console/session_store.py": {
+    "mtime": 1797697291.0614932,
+    "seen": 1797887532.05055,
+    "ast_hash": "8ae9af1255e5c8d63193fd11b69aaa9c",
+    "semantic_hash": "8ae9af1255e5c8d63193fd11b69aaa9c"
+  },
+  "src/jarvis_pro/ai_console/web/css/theme.css": {
+    "mtime": 1797533978.476089,
+    "seen": 1797887532.05064,
+    "ast_hash": "3fffe9fdff1150859be310e42770d994",
+    "semantic_hash": "3fffe9fdff1150859be310e42770d994",
+    "ast_empty": true
+  },
+  "src/jarvis_pro/ai_console/web/js/app.js": {
+    "mtime": 1797724581.7493708,
+    "seen": 1797887532.0506449,
+    "ast_hash": "26b52dde1f74c17856547a145161839f",
+    "semantic_hash": "26b52dde1f74c17856547a145161839f"
+  },
+  "src/jarvis_pro/ai_console/web/js/calendar.js": {
+    "mtime": 1797552546.3388515,
+    "seen": 1797887532.0508018,
+    "ast_hash": "ca9fd631fbb672764b94cb4299049a6d",
+    "semantic_hash": "ca9fd631fbb672764b94cb4299049a6d"
+  },
+  "src/jarvis_pro/ai_console/web/js/gemini.js": {
+    "mtime": 1797476882.6314704,
+    "seen": 1797887532.0508864,
+    "ast_hash": "7fd0bd6eb2aa44ca71750ff4263dd786",
+    "semantic_hash": "7fd0bd6eb2aa44ca71750ff4263dd786"
+  },
+  "src/jarvis_pro/ai_console/web/js/map.js": {
+    "mtime": 1797474552.1621733,
+    "seen": 1797887532.0512564,
+    "ast_hash": "e1950eac61bb8cb627d853ab480d0c2c",
+    "semantic_hash": "e1950eac61bb8cb627d853ab480d0c2c"
+  },
+  "src/jarvis_pro/ai_console/web/js/services.js": {
+    "mtime": 1797553739.820329,
+    "seen": 1797887532.0516915,
+    "ast_hash": "97b3ebf7e87d77a95126aae6bd5e606e",
+    "semantic_hash": "97b3ebf7e87d77a95126aae6bd5e606e"
+  },
+  "src/jarvis_pro/ai_console/web/js/vision.js": {
+    "mtime": 1797559184.021854,
+    "seen": 1797887532.051791,
+    "ast_hash": "af680f21ad49b1e9ed97b1cd50534474",
+    "semantic_hash": "af680f21ad49b1e9ed97b1cd50534474"
+  },
+  "src/jarvis_pro/ai_console/web/js/voice_hooks.js": {
+    "mtime": 1797478771.8958597,
+    "seen": 1797887532.0518749,
+    "ast_hash": "6500636d55b9736e4f982ce6cd7abe9b",
+    "semantic_hash": "6500636d55b9736e4f982ce6cd7abe9b"
+  },
+  "src/jarvis_pro/ai_console/web/vendor/leaflet/leaflet.css": {
+    "mtime": 1797365519.242108,
+    "seen": 1797887532.0519488,
+    "ast_hash": "c02c12fe5e21d2493070649584ca38b7",
+    "semantic_hash": "c02c12fe5e21d2493070649584ca38b7",
+    "ast_empty": true
+  },
+  "src/jarvis_pro/ai_console/web/vendor/leaflet/leaflet.js": {
+    "mtime": 1797365519.1678388,
+    "seen": 1797887532.0519514,
+    "ast_hash": "35b48eb991f383702f153452506e07b2",
+    "semantic_hash": "35b48eb991f383702f153452506e07b2"
+  },
+  "src/jarvis_pro/ai_console/web/vendor/marked.min.js": {
+    "mtime": 1797120878.4226968,
+    "seen": 1797887532.0520375,
+    "ast_hash": "b7319d77b4f8f6fde277c8a46fdb96ec",
+    "semantic_hash": "b7319d77b4f8f6fde277c8a46fdb96ec"
+  },
+  "src/jarvis_pro/ai_console/web/vendor/purify.min.js": {
+    "mtime": 1797120878.585885,
+    "seen": 1797887532.0521777,
+    "ast_hash": "fd4f07a2e5108be01d13a4f579ae5e55",
+    "semantic_hash": "fd4f07a2e5108be01d13a4f579ae5e55"
+  },
+  "src/jarvis_pro/ai_launcher.py": {
+    "mtime": 1796732874.327332,
+    "seen": 1797887532.0523686,
+    "ast_hash": "c9aadf5a84aab8be1462517e8f9787b3",
+    "semantic_hash": "c9aadf5a84aab8be1462517e8f9787b3"
+  },
+  "src/jarvis_pro/config.py": {
+    "mtime": 1797701138.0545974,
+    "seen": 1797887532.0524857,
+    "ast_hash": "441d8f3d926d208becd86037b8eec3f9",
+    "semantic_hash": "441d8f3d926d208becd86037b8eec3f9"
+  },
+  "src/jarvis_pro/main.py": {
+    "mtime": 1797497542.995795,
+    "seen": 1797887532.052589,
+    "ast_hash": "db2fd161dbf30ceeb0ea521e6480d0bd",
+    "semantic_hash": "db2fd161dbf30ceeb0ea521e6480d0bd"
+  },
+  "src/jarvis_pro/service_registry.py": {
+    "mtime": 1797529741.7360537,
+    "seen": 1797887532.0527077,
+    "ast_hash": "8f82baac5afcd7b6dab4427307e90d78",
+    "semantic_hash": "8f82baac5afcd7b6dab4427307e90d78"
+  },
+  "src/jarvis_pro/services.py": {
+    "mtime": 1797222634.574595,
+    "seen": 1797887532.052779,
+    "ast_hash": "caf27660a00826c03108db25d1aa4ab5",
+    "semantic_hash": "caf27660a00826c03108db25d1aa4ab5"
+  },
+  "src/jarvis_pro/ui/__init__.py": {
+    "mtime": 1796732899.1648154,
+    "seen": 1797887532.0528474,
+    "ast_hash": "8b6548217f79298928b62516721575f7",
+    "semantic_hash": "8b6548217f79298928b62516721575f7"
+  },
+  "src/jarvis_pro/ui/styles.py": {
+    "mtime": 1796743159.6517158,
+    "seen": 1797887532.0529175,
+    "ast_hash": "85b533a54590b2f0adfdfc99a4aeb3ea",
+    "semantic_hash": "85b533a54590b2f0adfdfc99a4aeb3ea"
+  },
+  "src/jarvis_pro/ui/widgets.py": {
+    "mtime": 1797268559.9359555,
+    "seen": 1797887532.0529861,
+    "ast_hash": "5b5da3a142f9b0f2020531af5f8230f8",
+    "semantic_hash": "5b5da3a142f9b0f2020531af5f8230f8"
+  },
+  "src/jarvis_pro/ui/window.py": {
+    "mtime": 1797010066.718603,
+    "seen": 1797887532.0530539,
+    "ast_hash": "0df755e1886565c114275d9abdd0ba8e",
+    "semantic_hash": "0df755e1886565c114275d9abdd0ba8e"
+  },
+  "src/jarvis_pro/vision_orchestrator.py": {
+    "mtime": 1797432239.2401552,
+    "seen": 1797887532.0531301,
+    "ast_hash": "9f33ebb3a952f07e917c826380d7eb15",
+    "semantic_hash": "9f33ebb3a952f07e917c826380d7eb15"
+  },
+  "src/jarvis_pro/voice.py": {
+    "mtime": 1797276286.675101,
+    "seen": 1797887532.0532138,
+    "ast_hash": "ded47a1ebc4801881b652220817da32f",
+    "semantic_hash": "ded47a1ebc4801881b652220817da32f"
+  }
+}

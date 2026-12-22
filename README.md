@@ -41,6 +41,7 @@ El orquestador delega tareas en subagentes definidos en archivos `.md` con **per
 - OpenCode (UI/CLI) se conecta a ambos endpoints OpenAI-compatibles (`http://127.0.0.1:8080/v1` y `http://127.0.0.1:8081/v1`).
 - El orquestador delega en subagentes `.md` (p. ej. `htb-obsidian`, `git-operator`, `security-auditor`, `consultor-de-tiempo`).
 - El launcher arranca los `llama-server` con `subprocess.Popen` y espera hasta 90 iteraciones a que ambos puertos respondan.
+- Consola IA: proxy inverso `/opencode/*` en el puerto 8765 (frontend same-origin + sesión global única sincronizada por SSE) → el acceso remoto vía Tailscale funciona sin golpear `127.0.0.1` desde el dispositivo cliente.
 - Detalle completo y diagrama de flujo en [01-arquitectura.md](docs/01-arquitectura.md).
 
 ### Modelos
@@ -105,5 +106,7 @@ Documentación escrita a partir de una fuente externa (`<FUENTE_NOTES>`, 2841 l�
 - **06-notas:** diagnóstico sin resolver del problema "Ahí no aparece ningún Qwen" en el selector de modelos de OpenCode; contenido de la imagen `image_bc76e1.png` no adjunta en la fuente.
 
 **Pendientes técnicos del código v2** (detallados en [PROGRESO.md](PROGRESO.md)): validación visual/manual del HUD; supuesto no verificado de los nombres de campos en `permission.asked` (`props.id || props.permissionID || props.requestID`); renderizado TUI/ConPTY sin prueba real; sin suite de tests (cobertura pendiente de `AIConsoleWindow`/`OpenCodeServer`); prueba funcional manual del exe v2 y decisión sobre sustituir `dist\JarvisPro.exe`.
+
+**Pendientes del acceso remoto (T1–T4, 2026-12-20)** (detalle en [PROGRESO.md](PROGRESO.md)): proxy inverso `/opencode/*`, sesión global única y sincronización en tiempo real por SSE ya están implementados y verificados automáticamente (`py_compile`, `node --check`, `main.py --check`, revisión de diff); falta la validación manual multi-dispositivo por Tailscale y el commit. Limitaciones conocidas: token del `EventSource` solo como fallback en query string; `POST /api/session/new` sin consumidor en el frontend; `clearActiveSession()` no detiene el timer de uptime; `jarvis.auth401.reload` no se limpia tras recargar; `CONSOLE_HOST` por defecto `0.0.0.0` (contradice el comentario de loopback).
 
 Incidencias conocidas documentadas: ver [06-notas-y-observaciones.md](docs/06-notas-y-observaciones.md) ("Big Pickle" — modelo remoto por defecto en vez del local; `ECONNREFUSED` tras delegación por servidor 8080 caído; fallo de PyInstaller desde `system32`).

@@ -5,6 +5,40 @@ Todos los cambios notables de este proyecto se documentarán en este archivo.
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Sesión global de la consola IA: `session_store.py` (store persistente en `%APPDATA%\JarvisPro\active_session.json` con escritura atómica y cuarentena de ficheros corruptos) y `session_manager.py` (manager singleton con bus de eventos SSE, heartbeat de 20 s y control optimista por `expected_revision`).
+- Endpoints `/api/session/*`: `GET /api/session/state`, `POST /api/session/new` (idempotente), `PUT /api/session/active` (409 `session_conflict` en conflicto de revisión) y `GET /api/session/events` (SSE con heartbeat y evento `session.active.changed`).
+- Token de sesión vía cookie `jarvis_session` (`HttpOnly; SameSite=Strict; Max-Age`), emitida al acceder a `/` e `/index.html` mediante 302 sin token en la query; el token por cabecera/query queda como fallback.
+
+### Changed
+
+- **Proxy inverso `/opencode/*`** en `console_window.py` (`_FrontendServer`): la consola reenvía todo el tráfico de OpenCode a `http://127.0.0.1:{puerto}` con streaming SSE real (flush por chunk), strip de cabeceras hop-by-hop y la misma auth por token (loopback exento). Corrige el acceso remoto (Tailscale), donde el frontend golpeaba `127.0.0.1` desde el propio móvil.
+- Frontend (`web/js/app.js`) migrado a same-origin: `getBase()` = `window.location.origin + "/opencode"`; ya no se inyecta el meta `opencode-base`/`__OPENCODE_BASE__` (verificado: sin trazas en `src/jarvis_pro`). CSP de `web/index.html` endurecida a `connect-src 'self'` (+ APIs públicas de clima, geocodificación y routing).
+- Gate de sesión para prompts: `POST/PUT/PATCH/DELETE` de prompt sin sesión global activa se rechaza con 409 `session_conflict` (fail-open si no hay sesión activa o falla la lectura).
+- `CONSOLE_TOKEN`: si está vacío se autogenera y solo queda visible en el log; auth fail-closed con `secrets.compare_digest`.
+
+### Removed
+
+- Mecanismo `FALLBACK_BASE`/`opencode-base`/`__OPENCODE_BASE__` en `console_window.py` y `app.js` (sustituido por el proxy same-origin).
+
+### Verified
+
+- `py_compile` OK en `config.py`, `console_window.py`, `session_store.py` y `session_manager.py`; `node --check web/js/app.js` OK.
+- `python main.py --check` → `RESULTADO: TODO CORRECTO` (exit 0); `git diff --check` limpio.
+- Revisión línea a línea del código sin hallazgos (2026-12-20).
+
+### Known limitations (pendientes)
+
+- El EventSource de sesión envía el token solo como query string de fallback (la cookie es la vía primaria); riesgo de fuga en logs si se usa el fallback.
+- `POST /api/session/new` aún no tiene consumidor en el frontend (el botón NUEVA SESIÓN no lo invoca).
+- `clearActiveSession()` no detiene el timer de uptime.
+- La marca `sessionStorage["jarvis.auth401.reload"]` no se limpia tras recargar.
+- `CONSOLE_HOST` por defecto `0.0.0.0` (necesario para Tailscale) contradice el comentario de loopback de `config.py`.
+- Pendiente validación manual multi-dispositivo por Tailscale y commit de los cambios.
+
 ## [1.1.0] - 2026-12-11
 
 ### Added

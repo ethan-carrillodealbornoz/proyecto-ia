@@ -53,10 +53,30 @@ Código fuente v2 dentro de este repositorio. Estructura y comportamiento verifi
   - `_open_ai()`: abre la consola IA embebida si `AI_CONSOLE_EMBEDDED` y las dependencias están disponibles; si no, hace fallback a `ai_launcher.open_ai()`.
   - `_on_close()`: cierre de procesos best-effort al salir.
 - **`ai_console/`** — consola IA embebida:
-  - `console_window.py`: ventana con pywebview/WebView2; `webview` se importa de forma perezosa dentro de las funciones → dependencia opcional con fallback.
-  - `opencode_server.py`: servidor embebido usando solo la librería estándar (`http.server`, `urllib.request`, `socket`, `subprocess`, `threading`, `deque`), sin dependencias externas.
+  - `console_window.py`: ventana con pywebview/WebView2; `webview` se importa de forma perezosa dentro de las funciones → dependencia opcional con fallback. Incluye el proxy inverso `/opencode/*` hacia `opencode serve` (streaming SSE, auth por token, loopback exento) y los endpoints `/api/session/*` (sesión global única).
+  - `opencode_server.py`: servidor embebido usando solo la librería estándar (`http.server`, `urllib.request`, `socket`, `subprocess`, `threading`, `deque`), sin dependencias externas; `opencode serve` queda bind-eado a `127.0.0.1`.
+  - `session_store.py`: store persistente de la sesión global (`%APPDATA%\JarvisPro\active_session.json`) con escritura atómica y cuarentena de ficheros corruptos.
+  - `session_manager.py`: manager singleton de la sesión global (creación idempotente, control optimista por `expected_revision`, bus de eventos SSE con heartbeat de 20 s).
 
 > El launcher histórico (`jarvis_launcher.py`, tkinter puro con `log_box`/`lbl_status`/`btn_start`/`btn_opencode`/`btn_stop`) quedó obsoleto; sus artefactos se movieron a `D:\Repositorios\proyecto-ia_backup_legacy` (ver `CHANGELOG.md` [1.1.0] y `PROGRESO.md`).
+
+## Consola IA: proxy inverso, sesión global y tiempo real
+
+```
+Navegador ──► Console HTTP server (:8765)
+                 ├── /api/*          (endpoints propios: sesión global, servicios…)
+                 └── /opencode/*     (proxy inverso → opencode serve)
+                              │  destino solo 127.0.0.1:{puerto}, inyectado desde Python
+                              ▼
+                        opencode serve (127.0.0.1:{puerto})
+```
+
+- **Proxy inverso `/opencode/*`** (fix del acceso remoto por Tailscale): el frontend ya no necesita conocer el puerto de `opencode serve`; todas las llamadas van same-origin al servidor de la consola, que reenvía a `127.0.0.1:{puerto}` con streaming SSE chunk a chunk (flush real). El destino solo se inyecta desde Python (`OpenCodeServer.base_url`), por lo que no hay SSRF posible.
+- **Autenticación**: cookie `jarvis_session` (`HttpOnly; SameSite=Strict`) como vía primaria; fallback `X-Jarvis-Token` o `?token=` comparado con `secrets.compare_digest` contra `CONSOLE_TOKEN`; loopback exento de auth; fail-closed si falta el token configurado.
+- **Sesión global única** (`%APPDATA%\JarvisPro\active_session.json`): todas las instancias/pestañas comparten la sesión activa; el manager emite eventos SSE (`session.active.changed`) con heartbeat de 20 s para sincronizar el selector en tiempo real.
+- **Control optimista**: `PUT /api/session/active` con `expected_revision`; si la revisión cambió entre la lectura y la escritura, responde 409 `session_conflict`.
+- **Gate de prompts (409)**: los métodos de prompt (`POST/PUT/PATCH/DELETE` sobre `/session/<id>/prompt` y `/prompt_async`) se rechazan con 409 mientras otra ventana mantenga la sesión activa; el gate es fail-open (si la comprobación falla, deja pasar).
+- **Limitaciones conocidas** (detalle en `PROGRESO.md`): el token del `EventSource` viaja solo como query-string de fallback; `POST /api/session/new` carece de consumidor en el frontend; `clearActiveSession()` no detiene el timer de uptime; la marca `jarvis.auth401.reload` no se limpia tras recargar; `CONSOLE_HOST` por defecto es `0.0.0.0` aunque el comentario indica loopback.
 
 ## Referencias
 
