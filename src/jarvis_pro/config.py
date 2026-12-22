@@ -81,10 +81,9 @@ AI_CONSOLE_EMBEDDED: bool = True
 #: Tamaño inicial de la ventana de la consola IA (ancho, alto) en píxeles.
 AI_CONSOLE_SIZE: Tuple[int, int] = (1280, 800)
 
-#: Interfaz a la que se une el servidor HTTP de la consola IA. Por defecto
-#: solo loopback (``127.0.0.1``). Para acceso desde otros dispositivos (p. ej.
-#: vía Tailscale), poner la IP del adaptador (``100.x.y.z``) o ``0.0.0.0``.
-#: Se lee de ``JARVIS_CONSOLE_HOST``.
+# Listen on all interfaces to allow authenticated remote clients,
+# including mobile devices connected through Tailscale.
+# External access must be restricted by authentication and firewall rules.
 CONSOLE_HOST: str = os.environ.get("JARVIS_CONSOLE_HOST", "0.0.0.0")
 
 #: Puerto del servidor HTTP de la consola IA. ``0`` = efímero (asignación del
@@ -274,7 +273,7 @@ SERVICES: Tuple[ServiceConfig, ...] = (
         model=MODEL_RAPIDO,
         alias="qwen-rapido",
         gpu_layers=99,      # 8B completo en GPU: respuestas rápidas
-        context=8192,
+        context=16.384,
     ),
 )
 

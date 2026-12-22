@@ -1,112 +1,311 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-# Proyecto IA — Orquestación de Agentes 100 % Local
+# Jarvis Pro
 
-Repositorio con el **código fuente del launcher Jarvis Pro** y la **documentación** de un sistema de **orquestación de agentes de IA completamente local y gratuito**, basado en:
+**Local Multi-Agent AI Harness**
 
-- **OpenCode** como capa de orquestación, delegación y definición de agentes (`opencode.jsonc` + subagentes `.md`).
-- **llama.cpp con backend Vulkan** como motor de inferencia local.
-- **Dos servidores `llama-server` en paralelo**, cada uno con un modelo distinto:
-  - Puerto **8080** — `Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf` (orquestador: razonamiento, código, Git; alias `qwen4-orquestador`; GGUF dividido en 2 partes).
-  - Puerto **8081** — `Qwen3-8B-Q4_K_M.gguf` (subagente: tareas rápidas, auditoría; alias `qwen-rapido`).
-- **Jarvis Pro** (`src/jarvis_pro/`) — GUI en tkinter que arranca/para los dos servidores, comprueba puertos y abre OpenCode e incluye una **consola IA embebida** (pywebview + `ai_console/opencode_server.py`).
+Jarvis Pro es una plataforma de escritorio para administrar, ejecutar y coordinar modelos de inteligencia artificial locales y servicios especializados desde un entorno unificado.
 
-El orquestador delega tareas en subagentes definidos en archivos `.md` con **permisos aislados** (`allow`/`deny` por recurso) y **sesión propia**, de modo que no contaminan el historial del padre. Las tareas rápidas (auditoría, lecturas) se envían al modelo denso del puerto 8081.
+Su objetivo es proporcionar una infraestructura modular para trabajar con modelos locales, orquestación multiagente, herramientas multimodales y servicios de IA, priorizando el control local, la privacidad, la eficiencia de recursos y la extensibilidad.
 
-> El código fuente del launcher v2 (`src/jarvis_pro/`) vive **dentro** de este repositorio. Los binarios de `llama-server` y los modelos GGUF viven **fuera**, en `<RUTA_IA>` (ver glosario de rutas más abajo); no se incluyen ni se versionan aquí.
+> **Estado del proyecto:** En desarrollo activo. Algunas funcionalidades pueden ser experimentales o depender de servicios externos.
 
-## Convenciones de rutas (glosario)
+---
 
-- `<RUTA_IA>`: directorio de trabajo del proyecto en el equipo local (scripts, copias de seguridad y modelos).
-- `%USERPROFILE%`: carpeta de perfil del usuario en Windows (equivalente a `~` en Linux/macOS).
-- `<FUENTE_NOTES>`: archivo de notas externo utilizado como fuente de esta documentación.
+## Características principales
 
-## Tabla de contenidos
+- **Gestión de modelos locales:** administración del ciclo de vida de motores y modelos de IA.
+    
+- **Orquestación multiagente:** integración con OpenCode para coordinar agentes especializados.
+    
+- **Inferencia local:** integración con llama.cpp y backends de aceleración compatibles, incluido Vulkan.
+    
+- **Consola de IA:** interfaz para interactuar con el sistema de orquestación.
+    
+- **Acceso remoto privado:** posibilidad de acceder a la consola desde otros dispositivos mediante una red privada y autenticación.
+    
+- **Integración multimodal:** infraestructura para conectar herramientas de visión, generación de imágenes y otros servicios especializados.
+    
+- **Integración con ComfyUI:** conexión con flujos de trabajo de generación de imágenes.
+    
+- **Arquitectura modular:** separación entre interfaz, servicios, orquestación, persistencia e integraciones.
+    
 
-| # | Documento | Contenido |
-|---|---|---|
-| 1 | [Arquitectura](docs/01-arquitectura.md) | Componentes, flujo de trabajo, puertos, detalles del launcher Jarvis Pro y la consola IA embebida |
-| 2 | [Configuración](docs/02-configuracion.md) | Instalación de llama.cpp y OpenCode, `opencode.jsonc`, directorio de agentes, actualización segura, CLI |
-| 3 | [Modelos](docs/03-modelos.md) | GGUF del orquestador y subagente, cuantizaciones, archivos divididos, parámetros de arranque |
-| 4 | [Hardware](docs/04-hardware.md) | Configuración del equipo, gestión de VRAM/RAM, ajustes recomendados para 16 GB |
-| 5 | [Pasos clave](docs/05-pasos-clave.md) | Guía de instalación en 5 fases (motor → servidores → OpenCode → launcher → apertura de OpenCode) |
-| 6 | [Notas y observaciones](docs/06-notas-y-observaciones.md) | Incidencias reales registradas ("Big Pickle", `ECONNREFUSED`, PyInstaller), revisión de agentes |
+La disponibilidad concreta de cada característica depende de su estado de implementación y de los servicios configurados.
 
-Índice completo: [docs/INDEX.md](docs/INDEX.md).
+## Arquitectura general
 
-## Resumen de puntos clave
+Jarvis Pro actúa como capa de administración y coordinación entre el usuario, los servicios locales y los motores de IA.
 
-### Arquitectura
+``` mermaid
+flowchart TD
+    U[Usuario] --> J[Jarvis Pro]
+    J --> UI[Interfaz de escritorio]
+    J --> S[Gestión de servicios]
+    J --> C[Consola de IA]
 
-- OpenCode (UI/CLI) se conecta a ambos endpoints OpenAI-compatibles (`http://127.0.0.1:8080/v1` y `http://127.0.0.1:8081/v1`).
-- El orquestador delega en subagentes `.md` (p. ej. `htb-obsidian`, `git-operator`, `security-auditor`, `consultor-de-tiempo`).
-- El launcher arranca los `llama-server` con `subprocess.Popen` y espera hasta 90 iteraciones a que ambos puertos respondan.
-- Consola IA: proxy inverso `/opencode/*` en el puerto 8765 (frontend same-origin + sesión global única sincronizada por SSE) → el acceso remoto vía Tailscale funciona sin golpear `127.0.0.1` desde el dispositivo cliente.
-- Detalle completo y diagrama de flujo en [01-arquitectura.md](docs/01-arquitectura.md).
+    C --> P[Proxy autenticado]
+    P --> O[OpenCode]
+    O --> A[Orquestador y agentes]
+    A --> T[Herramientas especializadas]
 
-### Modelos
+    S --> L[llama.cpp]
+    S --> M[Modelos locales]
+    T --> I[Integraciones externas y locales]
+    T --> W[ComfyUI]
+```
 
-- Orquestador: **Qwen4-35B-A3B (MoE, UD-IQ4_XS, GGUF dividido en 2 partes)** — contexto 32768, `-ngl 32` (offload parcial).
-- Subagente: **Qwen3-8B (denso, ~5 GB, Q4_K_M)** — contexto 8192, `-ngl 99`.
-- Los GGUF divididos (`-00001-of-00002.gguf`) se cargan automáticamente: no hay que fusionarlos.
-- Ignorar los `mmproj-*.gguf` (visión/multimodal, no necesarios).
-- Detalle en [03-modelos.md](docs/03-modelos.md).
+OpenCode proporciona la capa de orquestación de agentes, mientras que Jarvis Pro mantiene la responsabilidad de administrar su integración con la aplicación y los servicios asociados.
+
+## Requisitos
+
+### Entorno
+
+- Windows: [VERSIÓN MÍNIMA POR VERIFICAR].
+    
+- Python: [VERSIÓN POR VERIFICAR].
+    
+- Git.
+    
+- Dependencias Python indicadas por el proyecto.
+    
+- Recursos de hardware adecuados para los modelos que se quieran ejecutar.
+    
+
+### Servicios opcionales
+
+Según las funcionalidades que se quieran utilizar:
+
+- llama.cpp para inferencia local.
+    
+- OpenCode para orquestación multiagente.
+    
+- ComfyUI para generación de imágenes.
+    
+- Tailscale u otra solución de red privada para acceso remoto.
+    
+- Servicios externos de IA o APIs, cuando se habiliten integraciones que los requieran.
+    
 
 ### Hardware
 
-- GPU **AMD RX 9060 XT (16 GB VRAM)** + **32 GB RAM DDR5**.
-- El MoE de ~20 GB no cabe completo en 16 GB de VRAM: offload parcial de expertos a RAM; riesgo de `ErrorOutOfDeviceMemory` con ambos modelos cargados.
-- Ajustes para 16 GB ya aplicados en `src/jarvis_pro/config.py`: `-ngl 32` en el orquestador y contexto `8192` en el subagente (si hay `ErrorOutOfDeviceMemory`, bajar antes el contexto del orquestador).
-- Detalle en [04-hardware.md](docs/04-hardware.md).
+Los requisitos de memoria RAM, VRAM y almacenamiento dependen del tamaño, cuantización, contexto y configuración de los modelos.
 
-### Pasos clave
+No existe un requisito universal de GPU: algunas funciones pueden ejecutarse con CPU, mientras que los modelos de mayor tamaño pueden necesitar aceleración por hardware.
 
-1. **Fase 1** — Compilar/instalar llama.cpp con Vulkan y descargar los GGUF.
-2. **Fase 2** — Arrancar `llama-server` en 8080 (orquestador) y 8081 (subagente); probar endpoints.
-3. **Fase 3** — Instalar OpenCode, crear `opencode.jsonc` (**UTF-8 sin BOM**) y los agentes `.md` en `%USERPROFILE%\.config\opencode\agents\`.
-4. **Fase 4** — Escribir y compilar el launcher (`.\build_exe.ps1`, PyInstaller `--onefile`; nunca ejecutar PyInstaller desde `C:\WINDOWS\system32`).
-5. **Fase 5** — Abrir OpenCode desde el launcher (fix de `open_opencode` con `cmd.exe /c start` o `powershell.exe -NoExit`).
-- Detalle en [05-pasos-clave.md](docs/05-pasos-clave.md).
+## Instalación
+
+### 1. Clonar el repositorio
+
+```
+git clone https://github.com/ethan-carrillodealbornoz/proyecto-ia.git
+cd proyecto-ia
+```
+
+### 2. Preparar el entorno Python
+
+```
+python -m venv .venv
+```
+
+Activar el entorno en PowerShell:
+
+```
+.\.venv\Scripts\Activate.ps1
+```
+
+O en Git Bash:
+
+```
+source .venv/Scripts/activate
+```
+
+### 3. Instalar dependencias
+
+Consultar primero las instrucciones y dependencias oficiales del proyecto.
+
+```
+python -m pip install --upgrade pip
+```
+
+[POR VERIFICAR: completar el comando de instalación cuando exista un manifiesto de dependencias reproducible y validado.]
+
+### 4. Configurar el entorno
+
+Si existe una plantilla `.env.example`, copiarla:
+
+```
+Copy-Item .env.example .env
+```
+
+Configurar únicamente las variables necesarias para los servicios que se quieran utilizar.
+
+**Importante:** `.env` puede contener credenciales y datos privados. No debe publicarse ni incluirse en commits.
+
+### 5. Preparar servicios y modelos
+
+Instalar y configurar por separado los servicios externos o locales que se quieran integrar.
+
+Las rutas de modelos, ejecutables y directorios de datos deben configurarse mediante los mecanismos previstos por el proyecto, no mediante rutas personales incrustadas en el código.
 
 ## Ejecución
 
-```powershell
-# Arranque de la GUI (Jarvis Pro)
-.venv\Scripts\python.exe src\jarvis_pro\main.py
+El punto de entrada de la aplicación es:
 
-# Comprobación previa: valida binario GGUF, modelos, puertos 8080/8081 y hace
-# un smoke test de ServiceManager. Sale con código 0 (TODO CORRECTO) o 1 ([FAIL])
-.venv\Scripts\python.exe src\jarvis_pro\main.py --check
-
-# Compilación con PyInstaller (--onefile; genera dist_v2\JarvisPro_v2.exe)
-.\build_exe.ps1
+```
+main.py
 ```
 
-La consola IA embebida requiere pywebview/WebView2; si no están disponibles, `_open_ai()` abre OpenCode de forma independiente (fallback). Detalle en [01-arquitectura.md](docs/01-arquitectura.md).
+Comando de ejecución:
 
-## Requisitos previos
+```
+python main.py
+```
 
-| Requisito | Detalle |
+[POR VERIFICAR: confirmar el comando de inicio, las dependencias previas y el comportamiento de arranque en una instalación limpia.]
+
+## Configuración
+
+Jarvis Pro puede depender de variables de entorno y archivos de configuración para adaptar sus servicios al entorno de ejecución.
+
+La configuración debe documentar, como mínimo:
+
+|Configuración|Propósito|
 |---|---|
-| GPU compatible con Vulkan | Recomendado ≥ 16 GB VRAM (ver ajustes de VRAM en `04-hardware.md`) |
-| RAM | 32 GB recomendados (offload de expertos MoE a RAM) |
-| llama.cpp | Binarios Vulkan (`bin-win-vulkan-x64` en Windows) o compilación con `-DGGML_VULKAN=ON` en Linux |
-| OpenCode | Instalador oficial: `curl -fsSL https://opencode.ai/install \| bash` (Linux/macOS) o `irm https://opencode.ai/install.ps1 \| iex` (Windows) |
-| Python 3 + tkinter | Para el launcher Jarvis Pro (`src/jarvis_pro/`); opcional: pywebview/WebView2 para la consola IA embebida, PyInstaller para compilarlo a `.exe` |
+|Host de la consola|Dirección de escucha del servicio|
+|Puerto de la consola|Puerto utilizado por la interfaz remota|
+|Token de autenticación|Protección del acceso|
+|Rutas de modelos|Ubicación de los modelos locales|
+|Configuración de llama.cpp|Parámetros del motor de inferencia|
+|Configuración de OpenCode|Integración y orquestación de agentes|
+|Credenciales externas|Acceso a integraciones que las necesiten|
 
-Instalación paso a paso: [02-configuracion.md](docs/02-configuracion.md).
+Los nombres exactos de las variables deben consultarse en la configuración implementada.
 
-## Estado y pendientes
+### Integraciones externas
 
-Documentación escrita a partir de una fuente externa (`<FUENTE_NOTES>`, 2841 líneas). Marcadores `[PENDIENTE]` registrados en los docs:
+Jarvis Pro está diseñado con una filosofía local-first, pero determinadas integraciones pueden comunicarse con servicios externos.
 
-- **01-arquitectura / 05-pasos-clave:** confirmar tramos del fuente truncados (1688–1789, 1834–1939, 1986–2049, 2118–2199, 2246–2349, 2364–2500, 2537–2649, 2670–2799, 2826–2841).
-- **04-hardware:** medir tokens/s reales en el equipo local (la cifra de ~44 tokens/s es de una RTX 3060 12 GB externa, solo orientativa) y confirmar consumo real de VRAM/RAM por modelo.
-- **03-modelos:** tamaño del GGUF `Qwen4-35B-A3B-UD-IQ4_XS` (marcador `[PENDIENTE: tamaño del GGUF UD-IQ4_XS]`).
-- **06-notas:** diagnóstico sin resolver del problema "Ahí no aparece ningún Qwen" en el selector de modelos de OpenCode; contenido de la imagen `image_bc76e1.png` no adjunta en la fuente.
+Antes de habilitar una integración, debe conocerse:
 
-**Pendientes técnicos del código v2** (detallados en [PROGRESO.md](PROGRESO.md)): validación visual/manual del HUD; supuesto no verificado de los nombres de campos en `permission.asked` (`props.id || props.permissionID || props.requestID`); renderizado TUI/ConPTY sin prueba real; sin suite de tests (cobertura pendiente de `AIConsoleWindow`/`OpenCodeServer`); prueba funcional manual del exe v2 y decisión sobre sustituir `dist\JarvisPro.exe`.
+- Qué datos transmite.
+    
+- A qué proveedor se envían.
+    
+- Qué credenciales necesita.
+    
+- Si existe una alternativa local.
+    
+- Qué información se registra en logs.
+    
 
-**Pendientes del acceso remoto (T1–T4, 2026-12-20)** (detalle en [PROGRESO.md](PROGRESO.md)): proxy inverso `/opencode/*`, sesión global única y sincronización en tiempo real por SSE ya están implementados y verificados automáticamente (`py_compile`, `node --check`, `main.py --check`, revisión de diff); falta la validación manual multi-dispositivo por Tailscale y el commit. Limitaciones conocidas: token del `EventSource` solo como fallback en query string; `POST /api/session/new` sin consumidor en el frontend; `clearActiveSession()` no detiene el timer de uptime; `jarvis.auth401.reload` no se limpia tras recargar; `CONSOLE_HOST` por defecto `0.0.0.0` (contradice el comentario de loopback).
+No se debe asumir que todas las operaciones son completamente locales.
 
-Incidencias conocidas documentadas: ver [06-notas-y-observaciones.md](docs/06-notas-y-observaciones.md) ("Big Pickle" — modelo remoto por defecto en vez del local; `ECONNREFUSED` tras delegación por servidor 8080 caído; fallo de PyInstaller desde `system32`).
+## Seguridad y privacidad
+
+La seguridad es una parte fundamental de la arquitectura.
+
+Recomendaciones:
+
+- No publicar archivos `.env`, claves API, tokens ni certificados privados.
+    
+- No exponer servicios de administración directamente a Internet.
+    
+- Utilizar autenticación para la consola y los servicios remotos.
+    
+- Restringir los puertos mediante firewall.
+    
+- Preferir redes privadas como Tailscale para el acceso remoto.
+    
+- No registrar credenciales ni tokens en logs.
+    
+- Validar las entradas y los permisos de las operaciones.
+    
+- Mantener las herramientas de ciberseguridad limitadas a entornos autorizados.
+    
+
+La dirección de escucha `0.0.0.0` permite conexiones a través de las interfaces de red disponibles. Su utilización debe acompañarse de controles de autenticación y restricciones de acceso adecuadas.
+
+## Desarrollo
+
+Para contribuir al desarrollo:
+
+1. Revisar `AGENTS.md` antes de modificar el proyecto.
+    
+2. Consultar `REPO_MAP.md` para comprender la arquitectura.
+    
+3. Inspeccionar el estado actual del repositorio antes de modificar archivos.
+    
+4. Mantener los cambios pequeños y coherentes con las interfaces existentes.
+    
+5. Evitar duplicar gestores de procesos, sesiones o servicios.
+    
+6. Ejecutar las pruebas disponibles.
+    
+7. Documentar las limitaciones y las pruebas que no se hayan podido ejecutar.
+    
+
+La documentación técnica adicional se encuentra en `docs/`, cuando corresponda.
+
+## Pruebas y validación
+
+El proyecto debe validarse mediante las pruebas automatizadas disponibles y comprobaciones específicas de sus integraciones.
+
+Las áreas que requieren especial atención incluyen:
+
+- Arranque y cierre de la aplicación.
+    
+- Gestión de procesos y servicios.
+    
+- Disponibilidad de motores de inferencia.
+    
+- Comunicación con OpenCode.
+    
+- Persistencia y recuperación de sesiones.
+    
+- Autenticación y acceso remoto.
+    
+- Comunicación entre la interfaz y el backend.
+    
+- Gestión de errores y desconexiones.
+    
+
+[POR VERIFICAR: añadir los comandos de pruebas reales cuando se haya confirmado la estructura de tests.]
+
+No se debe considerar una funcionalidad validada únicamente porque el código exista.
+
+## Documentación del proyecto
+
+|Archivo|Propósito|
+|---|---|
+|`README.md`|Presentación, instalación y uso|
+|`REPO_MAP.md`|Estructura y arquitectura del repositorio|
+|`AGENTS.md`|Instrucciones y reglas para agentes|
+|`PROGRESO.md`|Estado actual y objetivos de desarrollo|
+|`CHANGELOG.md`|Historial de cambios|
+|`docs/`|Documentación técnica y funcional|
+
+## Contribuciones
+
+Las contribuciones deben respetar la arquitectura, las convenciones y las medidas de seguridad del proyecto.
+
+Antes de proponer cambios importantes:
+
+- Revisar las interfaces afectadas.
+    
+- Identificar las dependencias existentes.
+    
+- Evitar introducir dependencias innecesarias.
+    
+- Mantener la compatibilidad con el entorno Windows.
+    
+- Añadir o actualizar pruebas cuando corresponda.
+    
+- Actualizar la documentación afectada.
+    
+
+---
+
+**Jarvis Pro — Local Multi-Agent AI Harness**
+
+Una plataforma modular para administrar y coordinar inteligencia artificial local.
