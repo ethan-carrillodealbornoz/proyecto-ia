@@ -158,17 +158,21 @@ class OpenCodeServer:
             if "serve" not in command:
                 command.append("serve")
             if "--port" not in command:
-                # --cors *: el frontend se sirve desde http://127.0.0.1 (ver
-                # console_window.py), así que sus peticiones llegan con
-                # Origin: http://127.0.0.1:{puerto_web}. Con "*" OpenCode
-                # responde con ese Origin exacto en
-                # Access-Control-Allow-Origin, sin acoplar el arranque al
-                # puerto efímero del frontend. (Antes se usaba --cors null
-                # para file://, pero ese origen dispara la preflight Private
-                # Network Access de Chromium, que opencode no responde, y el
+                # Sin --cors a propósito (verificado empíricamente contra el
+                # binario npm de opencode, 2026-12-24): el frontend se sirve
+                # desde la propia consola (mismo origen vía proxy /opencode/*),
+                # así que no necesita cabeceras CORS. OpenCode solo emite
+                # Access-Control-Allow-Origin para orígenes listados
+                # exactamente en --cors; "*" se trata como un origen literal
+                # que nunca coincide con un Origin real (no-op), y el
+                # comentario anterior que afirmaba que "*" refleja el Origin
+                # de la petición era falso. Quitarlo no cambia el
+                # comportamiento y evita que una versión futura que sí
+                # implemente "*" como comodín abra de golpe el servidor.
+                # (Antes se usaba --cors null para file://, pero ese origen
+                # dispara la preflight Private Network Access de Chromium y
                 # WebView2 bloqueaba POST /session y el EventSource.)
-                command += ["--hostname", self._host, "--port", str(port),
-                            "--cors", "*"]
+                command += ["--hostname", self._host, "--port", str(port)]
             argv = resolve_serve_argv(command)
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             try:

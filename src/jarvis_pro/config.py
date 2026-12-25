@@ -53,16 +53,24 @@ _load_dotenv()
 # Rutas principales (ajusta aquí si tu instalación difiere)
 # ---------------------------------------------------------------------------
 
-#: Ejecutable de llama.cpp server.
-LLAMA_EXE: Path = Path(r"C:\IA\llama\llama-server.exe")
+#: Ejecutable de llama.cpp server. Se puede reubicar con la variable de
+#: entorno ``JARVIS_LLAMA_EXE``.
+LLAMA_EXE: Path = Path(
+    os.environ.get("JARVIS_LLAMA_EXE", r"C:\IA\llama\llama-server.exe")
+)
 
 #: Modelo grande (orquestador), con offload parcial para no saturar 16 GB de VRAM.
+#: Se puede reubicar con la variable de entorno ``JARVIS_MODEL_ORQUESTADOR``.
 MODEL_ORQUESTADOR: Path = Path(
-    r"D:\IA\modelos\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+    os.environ.get("JARVIS_MODEL_ORQUESTADOR",
+                   r"D:\IA\modelos\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf")
 )
 
 #: Modelo ligero (subagentes/respuestas rápidas), cargado por completo en GPU.
-MODEL_RAPIDO: Path = Path(r"D:\IA\modelos\Qwen3-8B-Q4_K_M.gguf")
+#: Se puede reubicar con la variable de entorno ``JARVIS_MODEL_RAPIDO``.
+MODEL_RAPIDO: Path = Path(
+    os.environ.get("JARVIS_MODEL_RAPIDO", r"D:\IA\modelos\Qwen3-8B-Q4_K_M.gguf")
+)
 
 #: Directorio de trabajo al abrir OpenCode (equivalente a os.path.expanduser("~")).
 WORK_DIR: Path = Path.home()
@@ -138,15 +146,19 @@ GEMINI_CLI_EXE: str = ""
 
 #: Raíz permitida para las rutas que el usuario consulta desde la vista
 #: Gemini: cualquier ruta fuera de este directorio se rechaza (403).
-GEMINI_ALLOWED_ROOT: str = r"D:\Repositorios"
+#: Se puede reubicar con la variable de entorno ``JARVIS_GEMINI_ALLOWED_ROOT``.
+GEMINI_ALLOWED_ROOT: str = os.environ.get("JARVIS_GEMINI_ALLOWED_ROOT",
+                                          r"D:\Repositorios")
 
 # ---------------------------------------------------------------------------
 # Modo ciberseguridad (apartado 9 del plan 2026-12-15: LoRA del orquestador)
 # ---------------------------------------------------------------------------
 
 #: Adaptador LoRA de ciberseguridad aplicado al modelo del orquestador.
+#: Se puede reubicar con la variable de entorno ``JARVIS_LORA_CYBER``.
 LORA_CYBER: Path = Path(
-    r"D:\IA\modelos\Adaptadores\Qwen4-35B-A3B-Cyber-LoRA.gguf"
+    os.environ.get("JARVIS_LORA_CYBER",
+                   r"D:\IA\modelos\Adaptadores\Qwen4-35B-A3B-Cyber-LoRA.gguf")
 )
 
 #: Si True, el orquestador arranca con ``--lora LORA_CYBER`` (perfil
@@ -179,20 +191,26 @@ if CYBER_SECURITY_MODE and not LORA_CYBER.exists():
 # (vision_orchestrator.py) para no saturar los 16 GB de VRAM.
 
 #: Modelo de visión SmolVLM2-2.2B-Instruct (cuantizado Q4_K_M, ~1 GB).
+#: Se puede reubicar con la variable de entorno ``JARVIS_MODEL_VISION``.
 MODEL_VISION: Path = Path(
-    r"D:\IA\modelos\SmolVLM2-2.2B-Instruct-Q4_K_M.gguf"
+    os.environ.get("JARVIS_MODEL_VISION",
+                   r"D:\IA\modelos\SmolVLM2-2.2B-Instruct-Q4_K_M.gguf")
 )
 
 #: Proyector multimodal (mmproj) requerido por llama-server para procesar
 #: imágenes con el modelo de visión anterior (~0,8 GB).
+#: Se puede reubicar con la variable de entorno ``JARVIS_MODEL_VISION_MMPROJ``.
 MODEL_VISION_MMPROJ: Path = Path(
-    r"D:\IA\modelos\SmolVLM2-2.2B-Instruct-mmproj-f16.gguf"
+    os.environ.get("JARVIS_MODEL_VISION_MMPROJ",
+                   r"D:\IA\modelos\SmolVLM2-2.2B-Instruct-mmproj-f16.gguf")
 )
 
 #: Modelo Stable Diffusion 1.5 (fp16, ~2 GB) usado por ComfyUI. Solo se
 #: valida en ``--check``; ComfyUI lo carga desde su propio directorio.
+#: Se puede reubicar con la variable de entorno ``JARVIS_SD_MODEL_PATH``.
 SD_MODEL_PATH: Path = Path(
-    r"D:\IA\modelos\v1-5-pruned-emaonly-fp16.safetensors"
+    os.environ.get("JARVIS_SD_MODEL_PATH",
+                   r"D:\IA\modelos\v1-5-pruned-emaonly-fp16.safetensors")
 )
 
 #: Directorio de la instalación de ComfyUI. Si no existe, el servicio se
@@ -262,10 +280,13 @@ SERVICES: Tuple[ServiceConfig, ...] = (
         model=MODEL_ORQUESTADOR,
         alias="qwen4-orquestador",
         gpu_layers=32,      # offload parcial: 35B en 16 GB de VRAM
-        context=32768,
+        context=28672,
         # Apartado 9: modo ciberseguridad → LoRA opcional en el arranque.
-        extra_args=("--lora", str(LORA_CYBER))
-        if CYBER_SECURITY_MODE and LORA_CYBER.exists() else (),
+        extra_args=("--parallel", "1") + (
+            ("--lora", str(LORA_CYBER))
+            if CYBER_SECURITY_MODE and LORA_CYBER.exists()
+            else ()
+        ),
     ),
     ServiceConfig(
         name="qwen-rapido",
@@ -273,7 +294,8 @@ SERVICES: Tuple[ServiceConfig, ...] = (
         model=MODEL_RAPIDO,
         alias="qwen-rapido",
         gpu_layers=99,      # 8B completo en GPU: respuestas rápidas
-        context=16.384,
+        context=16384,
+        extra_args=("--parallel", "1"),
     ),
 )
 

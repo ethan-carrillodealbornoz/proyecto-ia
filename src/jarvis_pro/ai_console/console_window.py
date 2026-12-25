@@ -60,7 +60,7 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
-from urllib.parse import parse_qsl, parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import parse_qsl, parse_qs, unquote, urlparse
 
 from ..config import (AI_CONSOLE_SIZE, COMFYUI_DIR, CONSOLE_HOST,
                       CONSOLE_PORT, CONSOLE_TOKEN, CYBER_SECURITY_MODE,
@@ -712,7 +712,22 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
     def _session_cookie_header(self, token: str) -> str:
         """Cookie ``Set-Cookie`` con la sesión opaca emitida por el proxy.
 
-        Sin ``Secure``: la consola se sirve por HTTP en loopback/Tailscale.
+        Atributos: ``Path=/; HttpOnly; SameSite=Strict; Max-Age=12h`` y
+        cookie host-only (sin ``Domain``, valor por defecto del navegador).
+
+        Decisión F02-T04 (auditoría): **no se incluye ``Secure``**. El
+        servidor se sirve por HTTP sin TLS en todas sus rutas de acceso
+        (loopback, IP de LAN y Tailscale); con ``Secure`` los navegadores
+        descartarían la cookie en orígenes ``http://`` no confiables y el
+        acceso remoto (EventSource/fetch de ``web/``) caería con 401.
+        ``SameSite=Strict`` es suficiente porque todos los flujos de la
+        consola son same-origin (el canje 302 del token es una navegación
+        top-level al propio sitio). La exposición residual queda acotada:
+        loopback no es sniffeable por terceros, Tailscale cifra el enlace,
+        la autenticación es fail-closed, la cookie es HttpOnly y caduca en
+        12 h con purga activa. Si se despliega con HTTPS (reverse proxy) o
+        con binding exclusivo loopback, añadir ``Secure`` aquí — ver
+        ``FASE_11``/despliegue del checkpoint.
         """
         return (f"{_SESSION_COOKIE}={token}; Path=/; HttpOnly; "
                 f"SameSite=Strict; Max-Age={_SESSION_TTL_S}")
@@ -770,16 +785,16 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
             return False
         if state is None or state.get("session_id") == requested_id:
             return False
-        # Rechazo: consumir el cuerpo (si lo hay) y responder 409 con el
-        # estado actual para que el frontend pueda reconciliarse.
+        # Rechazo: consumir el cuerpo (si lo hay) y responder 409. El
+        # frontend se reconcilia por su cuenta (GET /api/session/state y el
+        # SSE); el 409 no incluye el estado ni el id de la sesión activa
+        # para no exponerlos en una respuesta de error (F02-T01b).
         if self._body_length() > 0:
             self.rfile.read(self._body_length())
         self._send_json(409, {
             "ok": False,
             "error": "session_conflict",
-            "message": ("La sesión solicitada no es la sesión activa global; "
-                        f"se esperaba {state.get('session_id')!r}."),
-            "state": state,
+            "message": "La sesión solicitada no es la sesión activa global.",
         })
         return True
 
@@ -954,6 +969,11 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         if path.startswith("/api/"):
             self._send_error(404, f"Ruta no encontrada: {path}")
             return
+        # Assets estáticos (UI/JS/vendor/favicon): deliberadamente sin auth
+        # (decisión F02-T04). No contienen secretos (verificado en F02-T02b)
+        # y toda la superficie sensible (/, /index.html, /api/*, /opencode/*)
+        # ya está gateada por token/cookie. Auth aquí solo añadiría riesgo de
+        # ruptura sin ganancia de confidencialidad.
         super().do_GET()
 
     # ------------------------------------------------------------------ POST
@@ -1679,8 +1699,10 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
         """``PUT /api/session/active`` → activa la sesión indicada.
 
         Cuerpo ``{"session_id": str, "expected_revision": int}``; 409
-        ``session_conflict`` (con el estado actual en ``state``) si el id no
-        coincide o la revisión esperada está obsoleta.
+        ``session_conflict`` si el id no coincide o la revisión esperada
+        está obsoleta. El 409 no incluye el estado (el frontend se
+        resincroniza con ``GET /api/session/state``) para no exponer el id
+        de la sesión activa en la respuesta de error (F02-T01b).
         """
         body = self._read_json_body()
         if not isinstance(body, dict) or not {
@@ -1695,7 +1717,7 @@ class _ServicesAPIHandler(_QuietHTTPRequestHandler):
                 body["session_id"], body["expected_revision"])
         except session_manager.SessionConflictError as exc:
             self._send_json(409, {"ok": False, "error": "session_conflict",
-                                  "message": str(exc), "state": exc.state})
+                                  "message": str(exc)})
             return
         except session_manager.SessionError as exc:
             self._send_error(exc.status, str(exc))
@@ -1756,9 +1778,11 @@ class _FrontendServer:
     :class:`_ServicesAPIHandler`.
 
     Si se inyecta ``token``, el servidor queda accesible desde la red (por
-    ejemplo vía Tailscale) y :meth:`access_url` devuelve la URL con el token
-    para abrir la consola en un dispositivo remoto; sin token, las peticiones
-    no loopback se deniegan (ver :meth:`_ServicesAPIHandler._authorized`).
+    ejemplo vía Tailscale) y :meth:`access_url` devuelve la URL limpia de
+    acceso para abrir la consola en un dispositivo remoto (el token secanjea
+    una única vez por cookie ``jarvis_session``; F02-T03); sin token, las
+    peticiones no loopback se deniegan (ver
+    :meth:`_ServicesAPIHandler._authorized`).
     """
 
     def __init__(self, directory: Path, registry=None, host=None, port=None,
@@ -1815,12 +1839,19 @@ class _FrontendServer:
         return f"http://{host}:{port}"
 
     def access_url(self) -> Optional[str]:
-        """URL con el token para acceso remoto, o ``None`` si no aplica.
+        """URL limpia de acceso remoto, o ``None`` si no aplica.
 
         Solo devuelve URL cuando hay token configurado y el servidor no está
         ligado exclusivamente a loopback. Si la interfaz es wildcard se usa la
         IP local de la red (ver :func:`_local_ip`); si está ligada a una IP
         concreta (p. ej. la de Tailscale) se usa tal cual.
+
+        F02-T03: el token ya NO viaja en la URL. El dispositivo remoto abre
+        una única vez ``/?token=<token>`` (o una ruta ``/opencode/...?token=``
+        emitida por el propio servidor OpenCode); el servidor valida el token,
+        emite la cookie ``jarvis_session`` y responde 302 a la misma ruta sin
+        query, de modo que desde el primer arranque toda la sesión se autentica
+        por cookie (ver :meth:`_ServicesAPIHandler._authorized`).
         """
         token = getattr(self._httpd, "_token", None)
         if not token:
@@ -1831,7 +1862,7 @@ class _FrontendServer:
         elif host == "127.0.0.1":
             # Ligado solo a loopback: no hay acceso remoto posible.
             return None
-        return f"http://{host}:{port}/?token={quote_plus(token)}"
+        return f"http://{host}:{port}/"
 
     def start(self) -> None:
         """Lanza el hilo daemon que sirve las peticiones."""
@@ -2004,7 +2035,14 @@ class AIConsoleWindow:
             self._frontend.start()
             access_url = self._frontend.access_url()
             if access_url:
-                _LOG.info("Consola accesible en remoto: %s", access_url)
+                # F02-T02 (P1 #1): el token no debe fugarse por los logs. Desde
+                # F02-T03 la URL de acceso ya no contiene el token (el arranque
+                # remoto canjea token→cookie con un 302), así que se registra
+                # tal cual; el partition defensivo se conserva por si algo
+                # volviera a adjuntar una query sensible.
+                base, sep, _ = access_url.partition("?")
+                _LOG.info("Consola accesible en remoto: %s%s",
+                          base, "?token=REDACTED" if sep else "")
 
             # 4. API de voz opcional: si VoiceAPI no se construye (p. ej. el
             #    módulo voice.py tuviera un problema), la consola abre sin

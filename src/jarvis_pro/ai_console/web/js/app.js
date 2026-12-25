@@ -9,37 +9,22 @@
 
   /* ------------------------------------------------------ acceso remoto */
 
-  // Token de acceso para peticiones same-origin (acceso móvil/Tailscale).
-  // Se toma de ?token=... y se recuerda en sessionStorage para que las
-  // recargas no pierdan el acceso. Solo se adjunta a peticiones del propio
-  // origen (el puente local de console_window.py); a orígenes externos no se
-  // les filtra el token. services.js y gemini.js delegan en fetchJson cuando
+  // F02-T03: la autenticación de las peticiones same-origin (acceso
+  // móvil/Tailscale) va por la cookie HttpOnly jarvis_session. El token ya
+  // no se lee de la query (?token=...) ni se recuerda en sessionStorage: el
+  // dispositivo remoto hace un único canje (/?token=<token> → 302 que fija
+  // la cookie y redirige a la URL limpia) y el resto de peticiones la llevan
+  // automáticamente. services.js y gemini.js delegan en fetchJson cuando
   // está disponible (ver sus funciones api()).
   window.JarvisAuth = (function () {
-    var token = null;
-    try {
-      token = new URLSearchParams(window.location.search).get("token");
-      if (token) {
-        sessionStorage.setItem("jarvis_token", token);
-      } else {
-        token = sessionStorage.getItem("jarvis_token");
-      }
-    } catch (e) {
-      // sessionStorage no disponible: el token queda solo en memoria.
-    }
 
     // Equivalente a api() de services.js/gemini.js (mismo contrato
-    // {ok, ...} / {ok:false, error}), con el header X-Jarvis-Token cuando
-    // la petición es del mismo origen y hay token.
+    // {ok, ...} / {ok:false, error}). F02-T03: sin header X-Jarvis-Token;
+    // la cookie jarvis_session se envía sola en las peticiones del mismo
+    // origen (credentials "same-origin" es el valor por defecto de fetch) y
+    // nunca se filtra a orígenes externos.
     function fetchJson(url, opts) {
       opts = opts || {};
-      var sameOrigin = new URL(url, window.location.href).origin ===
-        window.location.origin;
-      if (token && sameOrigin) {
-        opts = Object.assign({}, opts, {
-          headers: Object.assign({}, opts.headers, { "X-Jarvis-Token": token })
-        });
-      }
       return fetch(url, opts).then(function (res) {
         return res.json().then(function (data) {
           if (!res.ok || data.ok === false) {
@@ -53,7 +38,6 @@
     }
 
     return {
-      token: function () { return token; },
       fetchJson: fetchJson
     };
   })();
@@ -176,8 +160,9 @@
   }
 
   // Única vía hacia la API de OpenCode: ruta same-origin /opencode/* (proxy
-  // inverso servido por console_window.py), cookie jarvis_session y header
-  // X-Jarvis-Token. No llamar a fetch/getBase directamente para la API.
+  // inverso servido por console_window.py); la autenticación va por la cookie
+  // jarvis_session (F02-T03), sin header X-Jarvis-Token. No llamar a
+  // fetch/getBase directamente para la API.
   function opencodeFetch(path, options) {
     options = options || {};
 
@@ -185,13 +170,6 @@
         {},
         options.headers || {}
     );
-
-    var token = window.JarvisAuth &&
-        window.JarvisAuth.token();
-
-    if (token) {
-        headers["X-Jarvis-Token"] = token;
-    }
 
     return fetch(getBase() + path, Object.assign(
         {},
@@ -214,19 +192,14 @@
     });
   }
 
-  // Tarea 4: fetch same-origin para los endpoints /api/session/* con el
-  // token de JarvisAuth. URL relativa siempre (nunca absolute) para no
-  // cruzar origins en despliegues Tailscale. En 401 fuerza un reload
-  // único (mismo patrón que opencodeFetch) para re-autenticar.
+  // Tarea 4: fetch same-origin para los endpoints /api/session/*; la
+  // autenticación va por la cookie jarvis_session (F02-T03), sin header
+  // X-Jarvis-Token. URL relativa siempre (nunca absolute) para no cruzar
+  // origins en despliegues Tailscale. En 401 fuerza un reload único (mismo
+  // patrón que opencodeFetch) para re-autenticar.
   function sessionFetch(path, options) {
     var opts = options || {};
     var headers = Object.assign({}, opts.headers);
-    try {
-      if (window.JarvisAuth && typeof window.JarvisAuth.token === "function") {
-        var token = window.JarvisAuth.token();
-        if (token) { headers["X-Jarvis-Token"] = token; }
-      }
-    } catch (e) { /* sin token: el backend responderá 401 y se recarga */ }
     var init = Object.assign({}, opts, { headers: headers, credentials: "same-origin" });
     return fetch(window.location.origin + path, init).then(function (res) {
       if (res.status === 401) {
@@ -2119,17 +2092,10 @@
       clearTimeout(sessionReconnectTimer);
       sessionReconnectTimer = null;
     }
-    var url = SESSION_EVENTS_URL;
-    try {
-      // EventSource no permite headers custom: el token va en la query string
-      // (aceptado por _authorized() del backend). Riesgo documentado: puede
-      // quedar registrado en logs del proxy/servidor.
-      if (window.JarvisAuth && typeof window.JarvisAuth.token === "function") {
-        var token = window.JarvisAuth.token();
-        if (token) { url += "?token=" + encodeURIComponent(token); }
-      }
-    } catch (e) { /* sin token: el canal fallará con 401 y reintentará */ }
-    var es = new EventSource(url, { withCredentials: true });
+    // F02-T02 (P2 #2): el canal SSE se autentica con la cookie de sesión
+    // (withCredentials: true); ya no se adjunta el token en la query string,
+    // que podía quedar registrado en logs del proxy/servidor.
+    var es = new EventSource(SESSION_EVENTS_URL, { withCredentials: true });
     sessionEs = es;
     es.addEventListener("open", function () {
       sessionReconnectAttempts = 0;
@@ -2763,8 +2729,9 @@
   }
 
   function checkOrchestrator() {
-    // fetchJson adjunta X-Jarvis-Token: el sondeo same-origin al puente local
-    // también se protege cuando la consola se abre desde un dispositivo remoto.
+    // fetchJson envía la cookie jarvis_session (F02-T03): el sondeo
+    // same-origin al puente local también se protege cuando la consola se
+    // abre desde un dispositivo remoto.
     window.JarvisAuth.fetchJson(ORCH_HEALTH_URL, { cache: "no-store" })
       .then(applyOrchHealth)
       .catch(function () {

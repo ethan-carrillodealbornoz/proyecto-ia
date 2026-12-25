@@ -11,6 +11,7 @@ suscriptores son *best-effort* mediante colas acotadas sin bloqueo
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import queue
 import secrets
@@ -32,6 +33,18 @@ _SUBSCRIBER_MAXSIZE: int = 16
 def _utc_now_iso() -> str:
     """Devuelve la marca de tiempo actual en UTC como cadena ISO-8601."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def _redact_session_id(session_id: Any) -> str:
+    """Devuelve una huella corta y no reversible del id para los logs.
+
+    Mantiene la correlación del mismo id entre líneas de log sin exponer
+    su valor real (F02-T01b). No se usa para comparar ids: los puntos de
+    control siguen usando ``secrets.compare_digest``.
+    """
+    if not isinstance(session_id, str) or not session_id:
+        return "<none>"
+    return hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:8]
 
 
 class SessionError(Exception):
@@ -84,7 +97,7 @@ class SessionManager:
         if self._state is not None:
             _LOG.info(
                 "Sesión activa recuperada de disco: id=%s revision=%s",
-                self._state.get("session_id"),
+                _redact_session_id(self._state.get("session_id")),
                 self._state.get("revision"),
             )
 
@@ -113,7 +126,8 @@ class SessionManager:
             if not self._store.save(new_state):
                 raise SessionError("No se pudo persistir la nueva sesión en disco.", status=500)
             self._state = new_state
-            _LOG.info("Sesión activa creada: id=%s", new_state["session_id"])
+            _LOG.info("Sesión activa creada: id=%s",
+                      _redact_session_id(new_state["session_id"]))
             self._broadcast_locked()
             return dict(new_state)
 
@@ -155,7 +169,8 @@ class SessionManager:
                         "No se pudo persistir la nueva sesión en disco.", status=500
                     )
                 self._state = new_state
-                _LOG.info("Sesión activa creada al activar: id=%s", session_id)
+                _LOG.info("Sesión activa creada al activar: id=%s",
+                          _redact_session_id(session_id))
                 self._broadcast_locked()
                 return dict(new_state)
             if expected_revision is not None and expected_revision != self._state.get("revision"):
@@ -175,7 +190,7 @@ class SessionManager:
             self._state = new_state
             _LOG.info(
                 "Sesión activada: id=%s revision=%s",
-                new_state["session_id"],
+                _redact_session_id(new_state["session_id"]),
                 new_state["revision"],
             )
             self._broadcast_locked()
@@ -198,7 +213,8 @@ class SessionManager:
                     "No se pudo eliminar la sesión de disco.", status=500
                 )
             self._state = None
-            _LOG.info("Sesión activa invalidada: id=%s", removed_id)
+            _LOG.info("Sesión activa invalidada: id=%s",
+                      _redact_session_id(removed_id))
             self._broadcast_locked()
             return True
 

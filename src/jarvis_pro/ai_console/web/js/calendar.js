@@ -86,8 +86,8 @@
   }
 
   // Fetch JSON con manejo uniforme del contrato {ok, ...} / {ok:false, error}.
-  // Si app.js definió window.JarvisAuth.fetchJson, se delega para adjuntar
-  // X-Jarvis-Token.
+  // Si app.js definió window.JarvisAuth.fetchJson, se delega: la cookie
+  // jarvis_session viaja sola en same-origin (F02-T03).
   function api(path, opts) {
     if (window.JarvisAuth && window.JarvisAuth.fetchJson) {
       return window.JarvisAuth.fetchJson(path, opts);

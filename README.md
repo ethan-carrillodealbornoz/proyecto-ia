@@ -1,311 +1,72 @@
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+# NEXUS-AI
 
-# Jarvis Pro
+**Asistente de IA local, modular y *local-first*.**
 
-**Local Multi-Agent AI Harness**
+> Estado: fase de definición y auditoría. Este repositorio todavía no contiene una aplicación ejecutable.
 
-Jarvis Pro es una plataforma de escritorio para administrar, ejecutar y coordinar modelos de inteligencia artificial locales y servicios especializados desde un entorno unificado.
+## Visión
 
-Su objetivo es proporcionar una infraestructura modular para trabajar con modelos locales, orquestación multiagente, herramientas multimodales y servicios de IA, priorizando el control local, la privacidad, la eficiencia de recursos y la extensibilidad.
+NEXUS-AI será una aplicación de IA local con interfaz propia. Su núcleo estará formado por un **harness implementado en código** que controla un agente LLM generalista, el contexto, los permisos, las herramientas y la persistencia. El motor de inferencia estará desacoplado para poder utilizar `llama.cpp` inicialmente y evaluar alternativas en el futuro.
 
-> **Estado del proyecto:** En desarrollo activo. Algunas funcionalidades pueden ser experimentales o depender de servicios externos.
+El proyecto parte de una refactorización conceptual de [`proyecto-ia`](https://github.com/ethan-carrillodealbornoz/proyecto-ia), pero se desarrolla en un repositorio nuevo. El código anterior se reutilizará únicamente después de inspeccionarlo y registrar una decisión de migración.
 
----
+## Objetivos
 
-## Características principales
+- Ejecutar modelos localmente y gestionar su ciclo de vida.
+- Ofrecer una interfaz propia para conversar y administrar las capacidades del asistente.
+- Utilizar un agente generalista como opción predeterminada.
+- Cargar Skills y contexto de forma progresiva, según la tarea.
+- Conectar herramientas locales y servicios compatibles mediante adaptadores y MCP cuando aporte valor.
+- Incorporar RAG para consultar documentos propios.
+- Mantener memoria conversacional y memoria a largo plazo diferenciadas.
+- Utilizar Graphify para conocimiento estructural del código/proyecto cuando sea útil.
+- Aplicar permisos, aislamiento, auditoría y pruebas desde el diseño.
+- Mantener los datos del usuario en local por defecto.
 
-- **Gestión de modelos locales:** administración del ciclo de vida de motores y modelos de IA.
-    
-- **Orquestación multiagente:** integración con OpenCode para coordinar agentes especializados.
-    
-- **Inferencia local:** integración con llama.cpp y backends de aceleración compatibles, incluido Vulkan.
-    
-- **Consola de IA:** interfaz para interactuar con el sistema de orquestación.
-    
-- **Acceso remoto privado:** posibilidad de acceder a la consola desde otros dispositivos mediante una red privada y autenticación.
-    
-- **Integración multimodal:** infraestructura para conectar herramientas de visión, generación de imágenes y otros servicios especializados.
-    
-- **Integración con ComfyUI:** conexión con flujos de trabajo de generación de imágenes.
-    
-- **Arquitectura modular:** separación entre interfaz, servicios, orquestación, persistencia e integraciones.
-    
+## No objetivos iniciales
 
-La disponibilidad concreta de cada característica depende de su estado de implementación y de los servicios configurados.
+- Construir desde el primer día un sistema multiagente complejo.
+- Incorporar simultáneamente varias bases de datos o motores de inferencia.
+- Ejecutar comandos arbitrarios o código generado por el modelo sin aislamiento.
+- Copiar el repositorio anterior entero sin auditoría.
+- Crear módulos vacíos para completar una arquitectura visualmente.
 
-## Arquitectura general
+## Principios de arquitectura
 
-Jarvis Pro actúa como capa de administración y coordinación entre el usuario, los servicios locales y los motores de IA.
+1. Un agente LLM principal por defecto; subagentes solo con justificación y evaluación.
+2. El harness aplica las políticas y controla el ciclo de ejecución; el modelo no es una frontera de seguridad.
+3. Las Skills describen procedimientos; las herramientas realizan operaciones; RAG recupera conocimiento; la memoria conserva información pertinente.
+4. LangGraph puede coordinar workflows y persistencia de estado, pero no obliga a convertir cada nodo en un agente.
+5. Los componentes se separan por responsabilidad y se conectan mediante interfaces explícitas.
+6. No añadir complejidad operativa antes de necesitarla.
 
-``` mermaid
-flowchart TD
-    U[Usuario] --> J[Jarvis Pro]
-    J --> UI[Interfaz de escritorio]
-    J --> S[Gestión de servicios]
-    J --> C[Consola de IA]
+La decisión inicial sobre agentes está desarrollada en [`ADR-0001`](docs/decisions/ADR-0001-agent-architecture.md).
 
-    C --> P[Proxy autenticado]
-    P --> O[OpenCode]
-    O --> A[Orquestador y agentes]
-    A --> T[Herramientas especializadas]
+## Documentación
 
-    S --> L[llama.cpp]
-    S --> M[Modelos locales]
-    T --> I[Integraciones externas y locales]
-    T --> W[ComfyUI]
-```
+- [Visión de arquitectura](docs/architecture/overview.md)
+- [ADR-0001: agente principal y harness](docs/decisions/ADR-0001-agent-architecture.md)
+- [Inventario del proyecto anterior](docs/migration/legacy-inventory.md)
+- [Matriz de migración](docs/migration/migration-matrix.md)
 
-OpenCode proporciona la capa de orquestación de agentes, mientras que Jarvis Pro mantiene la responsabilidad de administrar su integración con la aplicación y los servicios asociados.
+## Estado y siguientes hitos
 
-## Requisitos
+- [x] Crear el repositorio nuevo y separar su historial del proyecto anterior.
+- [ ] Auditar el repositorio anterior: estructura, código, dependencias, configuración, pruebas y documentación.
+- [ ] Completar el inventario y la matriz de migración con rutas y evidencias verificadas.
+- [ ] Cerrar la arquitectura objetivo mediante ADR.
+- [ ] Crear el esqueleto mínimo ejecutable.
+- [ ] Integrar el primer recorrido vertical: interfaz/API → harness → modelo local → respuesta.
+- [ ] Añadir capacidades progresivamente y con pruebas.
 
-### Entorno
+## Requisitos y ejecución
 
-- Windows: [VERSIÓN MÍNIMA POR VERIFICAR].
-    
-- Python: [VERSIÓN POR VERIFICAR].
-    
-- Git.
-    
-- Dependencias Python indicadas por el proyecto.
-    
-- Recursos de hardware adecuados para los modelos que se quieran ejecutar.
-    
+Todavía no hay una aplicación ejecutable ni instrucciones de instalación. Se documentarán aquí cuando se elijan y prueben las primeras dependencias y comandos.
 
-### Servicios opcionales
+## Seguridad y datos
 
-Según las funcionalidades que se quieran utilizar:
+No subir a Git modelos GGUF, bases de datos, documentos privados, índices vectoriales, memoria, logs, cachés, credenciales ni archivos `.env`. Consulta `.gitignore` y utiliza `.env.example` únicamente como plantilla sin secretos.
 
-- llama.cpp para inferencia local.
-    
-- OpenCode para orquestación multiagente.
-    
-- ComfyUI para generación de imágenes.
-    
-- Tailscale u otra solución de red privada para acceso remoto.
-    
-- Servicios externos de IA o APIs, cuando se habiliten integraciones que los requieran.
-    
+## Licencia
 
-### Hardware
-
-Los requisitos de memoria RAM, VRAM y almacenamiento dependen del tamaño, cuantización, contexto y configuración de los modelos.
-
-No existe un requisito universal de GPU: algunas funciones pueden ejecutarse con CPU, mientras que los modelos de mayor tamaño pueden necesitar aceleración por hardware.
-
-## Instalación
-
-### 1. Clonar el repositorio
-
-```
-git clone https://github.com/ethan-carrillodealbornoz/proyecto-ia.git
-cd proyecto-ia
-```
-
-### 2. Preparar el entorno Python
-
-```
-python -m venv .venv
-```
-
-Activar el entorno en PowerShell:
-
-```
-.\.venv\Scripts\Activate.ps1
-```
-
-O en Git Bash:
-
-```
-source .venv/Scripts/activate
-```
-
-### 3. Instalar dependencias
-
-Consultar primero las instrucciones y dependencias oficiales del proyecto.
-
-```
-python -m pip install --upgrade pip
-```
-
-[POR VERIFICAR: completar el comando de instalación cuando exista un manifiesto de dependencias reproducible y validado.]
-
-### 4. Configurar el entorno
-
-Si existe una plantilla `.env.example`, copiarla:
-
-```
-Copy-Item .env.example .env
-```
-
-Configurar únicamente las variables necesarias para los servicios que se quieran utilizar.
-
-**Importante:** `.env` puede contener credenciales y datos privados. No debe publicarse ni incluirse en commits.
-
-### 5. Preparar servicios y modelos
-
-Instalar y configurar por separado los servicios externos o locales que se quieran integrar.
-
-Las rutas de modelos, ejecutables y directorios de datos deben configurarse mediante los mecanismos previstos por el proyecto, no mediante rutas personales incrustadas en el código.
-
-## Ejecución
-
-El punto de entrada de la aplicación es:
-
-```
-main.py
-```
-
-Comando de ejecución:
-
-```
-python main.py
-```
-
-[POR VERIFICAR: confirmar el comando de inicio, las dependencias previas y el comportamiento de arranque en una instalación limpia.]
-
-## Configuración
-
-Jarvis Pro puede depender de variables de entorno y archivos de configuración para adaptar sus servicios al entorno de ejecución.
-
-La configuración debe documentar, como mínimo:
-
-|Configuración|Propósito|
-|---|---|
-|Host de la consola|Dirección de escucha del servicio|
-|Puerto de la consola|Puerto utilizado por la interfaz remota|
-|Token de autenticación|Protección del acceso|
-|Rutas de modelos|Ubicación de los modelos locales|
-|Configuración de llama.cpp|Parámetros del motor de inferencia|
-|Configuración de OpenCode|Integración y orquestación de agentes|
-|Credenciales externas|Acceso a integraciones que las necesiten|
-
-Los nombres exactos de las variables deben consultarse en la configuración implementada.
-
-### Integraciones externas
-
-Jarvis Pro está diseñado con una filosofía local-first, pero determinadas integraciones pueden comunicarse con servicios externos.
-
-Antes de habilitar una integración, debe conocerse:
-
-- Qué datos transmite.
-    
-- A qué proveedor se envían.
-    
-- Qué credenciales necesita.
-    
-- Si existe una alternativa local.
-    
-- Qué información se registra en logs.
-    
-
-No se debe asumir que todas las operaciones son completamente locales.
-
-## Seguridad y privacidad
-
-La seguridad es una parte fundamental de la arquitectura.
-
-Recomendaciones:
-
-- No publicar archivos `.env`, claves API, tokens ni certificados privados.
-    
-- No exponer servicios de administración directamente a Internet.
-    
-- Utilizar autenticación para la consola y los servicios remotos.
-    
-- Restringir los puertos mediante firewall.
-    
-- Preferir redes privadas como Tailscale para el acceso remoto.
-    
-- No registrar credenciales ni tokens en logs.
-    
-- Validar las entradas y los permisos de las operaciones.
-    
-- Mantener las herramientas de ciberseguridad limitadas a entornos autorizados.
-    
-
-La dirección de escucha `0.0.0.0` permite conexiones a través de las interfaces de red disponibles. Su utilización debe acompañarse de controles de autenticación y restricciones de acceso adecuadas.
-
-## Desarrollo
-
-Para contribuir al desarrollo:
-
-1. Revisar `AGENTS.md` antes de modificar el proyecto.
-    
-2. Consultar `REPO_MAP.md` para comprender la arquitectura.
-    
-3. Inspeccionar el estado actual del repositorio antes de modificar archivos.
-    
-4. Mantener los cambios pequeños y coherentes con las interfaces existentes.
-    
-5. Evitar duplicar gestores de procesos, sesiones o servicios.
-    
-6. Ejecutar las pruebas disponibles.
-    
-7. Documentar las limitaciones y las pruebas que no se hayan podido ejecutar.
-    
-
-La documentación técnica adicional se encuentra en `docs/`, cuando corresponda.
-
-## Pruebas y validación
-
-El proyecto debe validarse mediante las pruebas automatizadas disponibles y comprobaciones específicas de sus integraciones.
-
-Las áreas que requieren especial atención incluyen:
-
-- Arranque y cierre de la aplicación.
-    
-- Gestión de procesos y servicios.
-    
-- Disponibilidad de motores de inferencia.
-    
-- Comunicación con OpenCode.
-    
-- Persistencia y recuperación de sesiones.
-    
-- Autenticación y acceso remoto.
-    
-- Comunicación entre la interfaz y el backend.
-    
-- Gestión de errores y desconexiones.
-    
-
-[POR VERIFICAR: añadir los comandos de pruebas reales cuando se haya confirmado la estructura de tests.]
-
-No se debe considerar una funcionalidad validada únicamente porque el código exista.
-
-## Documentación del proyecto
-
-|Archivo|Propósito|
-|---|---|
-|`README.md`|Presentación, instalación y uso|
-|`REPO_MAP.md`|Estructura y arquitectura del repositorio|
-|`AGENTS.md`|Instrucciones y reglas para agentes|
-|`PROGRESO.md`|Estado actual y objetivos de desarrollo|
-|`CHANGELOG.md`|Historial de cambios|
-|`docs/`|Documentación técnica y funcional|
-
-## Contribuciones
-
-Las contribuciones deben respetar la arquitectura, las convenciones y las medidas de seguridad del proyecto.
-
-Antes de proponer cambios importantes:
-
-- Revisar las interfaces afectadas.
-    
-- Identificar las dependencias existentes.
-    
-- Evitar introducir dependencias innecesarias.
-    
-- Mantener la compatibilidad con el entorno Windows.
-    
-- Añadir o actualizar pruebas cuando corresponda.
-    
-- Actualizar la documentación afectada.
-    
-
----
-
-**Jarvis Pro — Local Multi-Agent AI Harness**
-
-Una plataforma modular para administrar y coordinar inteligencia artificial local.
+Pendiente de decisión. Antes de reutilizar código del repositorio anterior o incorporar dependencias, comprobar sus licencias y obligaciones correspondientes.

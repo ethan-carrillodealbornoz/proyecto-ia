@@ -1,22 +1,93 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
 # Python
 __pycache__/
 *.py[cod]
-*.egg-info/
-build/
-dist/
-build_v2/
-dist_v2/
+*.pyd
+.Python
 .venv/
 venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
 
-# IDE
+# Node / frontend
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Local application data
+/data/
+/data-*/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Model files and downloaded weights
+*.gguf
+*.ggml
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+models/
+
+# Vector stores, embeddings, caches and indexes
+/chroma/
+/chroma_db/
+/vector_db/
+/embeddings/
+/cache/
+*.faiss
+*.index
+
+# Generated Graphify output
+/graphify-out/
+.graphify-cache/
+
+# Logs and temporary files
+logs/
+*.log
+*.tmp
+*.temp
+.tmp/
+tmp/
+temp/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
 .idea/
 .vscode/
+*.swp
+*.swo
 
-# Logs y artefactos locales
-*.log
-logs/
-*.spec.bak
+# Packaging / build artifacts
+*.egg-info/
+.eggs/
+.wheels/
+.pybuild/
 
-# Secretos locales (ver .env.example)
-.env
+# Local backups and archives
+backups/
+*.bak
+*.old
+*.zip

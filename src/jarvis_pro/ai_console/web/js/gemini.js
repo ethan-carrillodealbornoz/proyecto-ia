@@ -30,9 +30,9 @@
   }
 
   // Fetch JSON con manejo uniforme del contrato {ok, ...} / {ok:false, error}.
-  // Si app.js ya definió window.JarvisAuth (consola cargada desde un
-  // dispositivo remoto), se delega en su fetchJson para adjuntar
-  // X-Jarvis-Token; el fallback conserva el comportamiento original.
+  // Si app.js ya definió window.JarvisAuth, se delega en su fetchJson: la
+  // cookie jarvis_session viaja sola en same-origin (F02-T03); el fallback
+  // conserva el comportamiento original.
   function api(path, opts) {
     if (window.JarvisAuth && window.JarvisAuth.fetchJson) {
       return window.JarvisAuth.fetchJson(path, opts);

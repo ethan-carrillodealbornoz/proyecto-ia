@@ -1,0 +1,66 @@
+Trabaja de forma autónoma en el repositorio:
+
+`D:\Repositorios\proyecto-ia`
+
+Tu misión es ejecutar íntegramente el proyecto Jarvis Pro siguiendo las instrucciones y especificaciones de:
+
+`D:\Repositorios\proyecto-ia\jarvis_ejecucion_nocturna`
+
+### 1. Lectura obligatoria
+
+Antes de realizar cualquier modificación, lee:
+
+- `JARVIS_AUTONOMOUS_ROADMAP.md`
+- `JARVIS_AUTONOMOUS_STATE.md`
+- Todos los documentos generales de `ESPECIFICACIONES/`.
+- La misión original del proyecto.
+- Todas las especificaciones de `ESPECIFICACIONES/FASES/`, desde la Fase 0 hasta la última existente.
+- `AGENTS.md` y las instrucciones aplicables del repositorio.
+
+El índice y los documentos de especificaciones determinan el alcance real. No inventes requisitos ni completes información ausente mediante suposiciones.
+
+### 2. Preparación
+
+Identifica la raíz real del repositorio mediante Git. Comprueba la rama, el commit y el estado de Git. Inspecciona y preserva todos los cambios preexistentes.
+
+Construye un backlog completo de tareas atómicas a partir de las especificaciones y regístralo en `JARVIS_AUTONOMOUS_STATE.md`.
+
+No implementes nada hasta completar esta preparación.
+
+### 3. Ejecución autónoma
+
+Comienza obligatoriamente por la Fase 0 y continúa secuencialmente hasta la última fase.
+
+Ejecuta una tarea cada vez:
+
+1. Consulta sus requisitos y dependencias.
+2. Inspecciona únicamente los archivos relevantes.
+3. Implementa el cambio mínimo necesario.
+4. Ejecuta las pruebas correspondientes.
+5. Revisa el diff.
+6. Registra resultados y evidencias en el archivo de estado.
+7. Continúa automáticamente con la siguiente tarea desbloqueada.
+
+Divide los trabajos en unidades pequeñas, evita cambios especulativos y aplica los límites de reintentos del roadmap.
+
+No te detengas al finalizar una tarea o fase si existe trabajo definido, independiente y habilitado. Respeta siempre las dependencias y las puertas de salida.
+
+### 4. Restricciones
+
+Respeta estrictamente todas las restricciones de la misión y del roadmap.
+
+No hagas commit, push ni modificaciones remotas. No elimines datos, sesiones, modelos o ComfyUI. No modifiques configuraciones personales, la configuración global de OpenCode ni las reglas reales del firewall. No realices operaciones destructivas o externas sin autorización.
+
+No sobrescribas cambios preexistentes del usuario.
+
+### 5. Continuidad y finalización
+
+No dependas de la memoria del chat. Actualiza el checkpoint después de cada tarea, registrando hechos, decisiones, pruebas, bloqueos y el identificador de la siguiente tarea.
+
+Si necesitas detenerte, deja el proyecto en un estado recuperable.
+
+Cuando termines todas las fases posibles, realiza la validación independiente de la última fase y genera el informe final exigido por las especificaciones.
+
+No declares nada como completado sin evidencia. Si quedan bloqueos o pruebas pendientes, indícalos claramente.
+
+**Empieza ahora por la inspección inicial y continúa de forma autónoma.**

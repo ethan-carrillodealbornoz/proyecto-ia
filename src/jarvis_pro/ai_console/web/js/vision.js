@@ -30,9 +30,9 @@
   function $(id) { return document.getElementById(id); }
 
   // Fetch JSON con manejo uniforme del contrato {ok, ...} / {ok:false, error}.
-  // Si app.js ya definió window.JarvisAuth (consola cargada desde un
-  // dispositivo remoto), se delega en su fetchJson para adjuntar
-  // X-Jarvis-Token; el fallback usa fetch con credenciales same-origin.
+  // Si app.js ya definió window.JarvisAuth, se delega en su fetchJson: la
+  // cookie jarvis_session viaja sola en same-origin (F02-T03); el fallback
+  // usa fetch con credenciales same-origin.
   function api(path, opts) {
     if (window.JarvisAuth && window.JarvisAuth.fetchJson) {
       return window.JarvisAuth.fetchJson(path, opts);
@@ -337,12 +337,11 @@
     var img = $("vision-gen-result");
     if (img && filename) {
       var url = "/api/vision/output/" + encodeURIComponent(filename) + "?t=" + Date.now();
-      // Acceso remoto (no loopback): el backend acepta el token también como
-      // query ?token=... (ver _authorized() en console_window.py). Las <img>
-      // no pueden llevar header X-Jarvis-Token, así que se adjunta la query
-      // usando el token que expone window.JarvisAuth (app.js).
-      var token = window.JarvisAuth && window.JarvisAuth.token ? window.JarvisAuth.token() : null;
-      if (token) { url += "&token=" + encodeURIComponent(token); }
+      // F02-T03: las <img> no pueden llevar headers, pero al ser same-origin
+      // envían la cookie jarvis_session automáticamente (el prefijo /api/
+      // queda gateado por _authorized() en console_window.py). Ya no se
+      // adjunta ?token=...; si la cookie caducara la imagen fallaría al
+      // cargar, igual que cualquier otra llamada API tras un 401.
       img.src = url;
       img.hidden = false;
     }
